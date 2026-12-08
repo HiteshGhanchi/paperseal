@@ -49,6 +49,20 @@ func (s *Service) ReleaseShare(ctx context.Context, u *store.User, examID, passw
 	} else if err != nil {
 		return nil, err
 	}
+	// The sealed share must be byte-for-byte the one committed at seal time.
+	scs, err := s.Ledger.GetShareCommitments(ctx, Caller(u), examID)
+	if err != nil {
+		return nil, err
+	}
+	matched := false
+	for _, sc := range scs {
+		if sc.CustodianID == u.ID && sc.SealedShareHash == pcrypto.SHA256Hex(row.Sealed) {
+			matched = true
+		}
+	}
+	if !matched {
+		return nil, fail(http.StatusInternalServerError, "INTEGRITY", "stored sealed share does not match its on-chain hash")
+	}
 	priv, err := pcrypto.UnwrapPrivateKey(full.BoxPrivateEnc, full.KDFSalt, password)
 	if err != nil {
 		return nil, fail(http.StatusUnauthorized, "UNAUTHORIZED", "wrong password")
