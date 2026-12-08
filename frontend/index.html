@@ -5,462 +5,498 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>PaperSeal</title>
-  <link rel="stylesheet" href="vendor/pico.min.css">
+  <link rel="preload" href="vendor/fonts/big-shoulders.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="vendor/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js"></script>
   <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="app()" x-init="init()">
 
-<header class="topbar">
-  <div class="container topbar-inner">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">&#128274;</span>
-      <div>
-        <strong>PaperSeal</strong>
-        <small>Leak-proof exam paper distribution</small>
-      </div>
+<header class="bar">
+  <span class="wordmark" aria-label="PaperSeal">Paper<span>Seal</span></span>
+  <p class="ledger" x-show="health" x-cloak>
+    <span class="ledger-kind" :class="health?.mode === 'fabric' ? 'is-fabric' : 'is-dev'"
+          x-text="health?.mode === 'fabric' ? 'Hyperledger Fabric' : 'Dev ledger'"></span>
+    <time class="ledger-clock" :datetime="ledgerNow.toISOString()" x-text="fmtClock(ledgerNow)" title="Ledger time"></time>
+  </p>
+  <template x-if="me">
+    <div class="who">
+      <span class="who-name" x-text="userName(me.id)"></span>
+      <span class="who-role" x-text="roleLabel(me.role)"></span>
+      <button class="btn quiet small" @click="logout()">Log out</button>
     </div>
-    <div class="topbar-right" x-show="health">
-      <span class="badge" :class="health?.mode === 'fabric' ? 'b-fabric' : 'b-dev'"
-            x-text="health?.mode === 'fabric' ? 'Hyperledger Fabric' : 'Dev ledger'"></span>
-      <span class="clock" title="Ledger time">&#128339; <span x-text="fmtTime(ledgerNow)"></span></span>
-      <template x-if="me">
-        <span class="who">
-          <span class="badge" :class="'r-' + me?.role" x-text="me?.role"></span>
-          <span x-text="me.displayName"></span>
-          <button class="outline secondary small" @click="logout()">Log out</button>
-        </span>
-      </template>
-    </div>
-  </div>
+  </template>
 </header>
 
-<main class="container">
+<div class="toasts" role="status" aria-live="polite">
+  <template x-for="t in toasts" :key="t.id">
+    <p class="toast" :class="'toast-' + t.kind" x-text="t.msg"></p>
+  </template>
+</div>
 
-  <!-- Toasts -->
-  <div class="toasts" aria-live="polite">
-    <template x-for="t in toasts" :key="t.id">
-      <div class="toast" :class="t.kind" x-text="t.msg"></div>
-    </template>
-  </div>
-
-  <!-- ============ LOGIN ============ -->
-  <section x-show="!me" class="login">
-    <hgroup>
-      <h1>Sign in as a demo participant</h1>
-      <p>Every account uses the password <code>paperseal</code>. Each role sees only what it is allowed to see.</p>
-    </hgroup>
-    <div class="user-grid">
-      <template x-for="u in demoUsers" :key="u.id">
-        <button class="user-card outline" @click="login(u.id)" :aria-busy="busy === 'login-' + u.id">
-          <span class="badge" :class="'r-' + u.role" x-text="u.role"></span>
-          <strong x-text="u.name"></strong>
-          <small x-text="u.id + ' · ' + u.msp"></small>
-        </button>
-      </template>
-    </div>
-    <article class="howto">
-      <h3>The demo story</h3>
-      <ol>
-        <li><b>Board</b> creates an exam and uploads the paper. It is encrypted, the key is split 2-of-3 among custodians, and a unique variant is committed for every centre.</li>
-        <li><b>Board &rarr; Courier &rarr; Centre</b> sign each handover of the sealed packet on the ledger.</li>
-        <li><b>Custodian</b> tries to release early. The chaincode time-lock rejects it and records the attempt.</li>
-        <li>After the start time, two custodians release their shares and the exam opens. The <b>Centre</b> decrypts only its own variant.</li>
-        <li>A paper leaks. The <b>Investigator</b> pastes the full paper, or just a few questions, and the ledger identifies the centre it came from.</li>
-      </ol>
-    </article>
+<!-- ============ SIGN IN ============ -->
+<main class="login" x-show="!me" x-cloak>
+  <section class="intro">
+    <h1 class="intro-title">Question papers that stay locked until the exam starts, and name the centre if one leaks.</h1>
+    <p class="intro-lede">PaperSeal encrypts the paper, splits its key between custodians and records every step on a permissioned blockchain. No single person can open it early, and every centre gets a copy that can be traced.</p>
+    <ol class="story">
+      <li><b>The board seals the paper.</b> It is encrypted, the key is split among three custodians, and each centre's shuffled copy is committed to the ledger.</li>
+      <li><b>The courier carries the sealed packets.</b> Every handover is signed on the ledger with its seal number.</li>
+      <li><b>A custodian tries to open it early.</b> The smart contract refuses and keeps a permanent record of the attempt.</li>
+      <li><b>The exam starts.</b> Two custodians release their shares, and each centre opens only its own copy.</li>
+      <li><b>A copy leaks.</b> The investigator pastes the whole paper, or just a few questions, and the ledger names the centre.</li>
+    </ol>
   </section>
 
-  <!-- ============ APP ============ -->
-  <section x-show="me" class="layout">
-    <aside class="sidebar">
-      <div class="side-head">
-        <h2>Exams</h2>
-        <button class="small" x-show="me?.role === 'board'" @click="openCreate()">+ New</button>
-      </div>
-      <p class="muted" x-show="exams.length === 0">No exams yet.</p>
-      <ul class="exam-list">
-        <template x-for="e in exams" :key="e.examId">
-          <li>
-            <button class="exam-item" :class="{active: selectedId === e.examId}" @click="selectExam(e.examId)">
-              <span class="exam-title" x-text="e.title"></span>
-              <span class="exam-meta">
-                <span class="badge" :class="'s-' + e.status" x-text="e.status"></span>
-                <code x-text="e.examId"></code>
-              </span>
-            </button>
-          </li>
+  <section class="signin" aria-labelledby="signin-title">
+    <h2 id="signin-title">Sign in as</h2>
+    <p class="hint">Demo accounts, all with the password <code>paperseal</code>. Each one sees only what its role allows.</p>
+    <template x-for="g in roleGroups" :key="g.role">
+      <div class="pick-group">
+        <h3 x-text="g.label"></h3>
+        <template x-for="u in demoUsers.filter(x => x.role === g.role)" :key="u.id">
+          <button class="pick" @click="login(u.id)" :aria-busy="busy === 'login-' + u.id">
+            <span class="bubble" aria-hidden="true"></span>
+            <span class="pick-name" x-text="u.name"></span>
+            <span class="pick-meta" x-text="`${u.id}, ${u.org}`"></span>
+          </button>
         </template>
-      </ul>
-      <div class="devclock" x-show="health?.mode === 'dev' && me?.role === 'board'">
-        <small class="muted">Demo clock (dev mode only)</small>
-        <div role="group">
-          <button class="secondary small" @click="advanceClock(600)">+10 min</button>
-          <button class="secondary small" @click="advanceClock(3600)">+1 hour</button>
-        </div>
       </div>
-    </aside>
+    </template>
+  </section>
+</main>
 
-    <div class="content">
+<!-- ============ WORKSPACE ============ -->
+<div class="workspace" x-show="me" x-cloak>
+  <nav class="register" aria-labelledby="register-title">
+    <div class="register-head">
+      <h2 id="register-title">Exams</h2>
+      <button class="btn quiet small" x-show="me?.role === 'board'" @click="openCreate()">New exam</button>
+    </div>
+    <ol class="register-list">
+      <template x-for="e in exams" :key="e.examId">
+        <li>
+          <button class="entry" :aria-current="selectedId === e.examId ? 'true' : 'false'" @click="selectExam(e.examId)">
+            <span class="entry-title" x-text="e.title"></span>
+            <span class="entry-id" x-text="e.examId"></span>
+            <span class="status" :class="'st-' + e.status" x-text="statusLabel(e.status)"></span>
+          </button>
+        </li>
+      </template>
+    </ol>
+    <p class="register-empty" x-show="exams.length === 0"
+       x-text="me?.role === 'board' ? 'No exams yet. Create the first one.' : 'No exams have been assigned to you yet.'"></p>
 
-      <!-- Create exam -->
-      <article x-show="view === 'create'">
-        <header><h2>New exam</h2></header>
-        <form @submit.prevent="createExam()">
-          <div class="grid">
-            <label>Exam ID <input x-model="form.examId" required pattern="[A-Za-z0-9_.\-]{3,64}"></label>
-            <label>Title <input x-model="form.title" required maxlength="200"></label>
+    <div class="devclock" x-show="health?.mode === 'dev' && me?.role === 'board'">
+      <p>Move the dev ledger clock forward to reach the start time.</p>
+      <div class="btn-row">
+        <button class="btn quiet small" @click="advanceClock(600)">+10 min</button>
+        <button class="btn quiet small" @click="advanceClock(3600)">+1 hour</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="sheet">
+
+    <!-- Create exam -->
+    <section x-show="view === 'create'" class="create" aria-labelledby="create-title">
+      <h1 id="create-title" class="sheet-title">New exam</h1>
+      <p class="hint">This records the exam on the ledger. You upload the paper in the next step.</p>
+      <form @submit.prevent="createExam()" class="form">
+        <div class="field-row">
+          <label class="field"><span>Exam ID</span><input x-model="form.examId" required pattern="[A-Za-z0-9_.\-]{3,64}" class="mono-input"></label>
+          <label class="field grow"><span>Title</span><input x-model="form.title" required maxlength="200"></label>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="f-start">Starts at (your local time)</label>
+            <input id="f-start" type="datetime-local" x-model="form.start" required aria-describedby="f-start-hint">
+            <small id="f-start-hint" x-text="`Ledger time now: ${fmtTime(ledgerNow)}`"></small>
           </div>
-          <div class="grid">
-            <label>Start time (local)
-              <input type="datetime-local" x-model="form.start" required>
-              <small>Ledger time is <span x-text="fmtTime(ledgerNow)"></span></small>
-            </label>
-            <label>Threshold k (shares needed)
-              <input type="number" min="2" :max="form.custodians.length || 2" x-model.number="form.k" required>
-              <small x-text="`any ${form.k} of ${form.custodians.length} custodians can open the paper`"></small>
-            </label>
+          <div class="field">
+            <label for="f-k">Shares needed to open</label>
+            <input id="f-k" type="number" min="2" :max="form.custodians.length || 2" x-model.number="form.k" required aria-describedby="f-k-hint">
+            <small id="f-k-hint" x-text="`Any ${form.k} of the ${form.custodians.length} custodians can open the paper.`"></small>
           </div>
-          <div class="grid">
-            <fieldset>
-              <legend>Custodians (key-share holders)</legend>
-              <template x-for="u in usersByRole('custodian')" :key="u.id">
-                <label><input type="checkbox" :value="u.id" x-model="form.custodians"> <span x-text="u.displayName"></span> <small class="muted" x-text="u.msp"></small></label>
-              </template>
-            </fieldset>
-            <fieldset>
-              <legend>Exam centres</legend>
-              <template x-for="u in usersByRole('centre')" :key="u.id">
-                <label><input type="checkbox" :value="u.id" x-model="form.centres"> <span x-text="u.displayName"></span></label>
-              </template>
-            </fieldset>
-          </div>
-          <button type="submit" :aria-busy="busy === 'create'">Create exam on ledger</button>
-        </form>
-      </article>
+        </div>
+        <div class="field-row">
+          <fieldset class="field grow">
+            <legend>Custodians who hold a key share</legend>
+            <template x-for="u in usersByRole('custodian')" :key="u.id">
+              <label class="mark"><input type="checkbox" class="bubble-input" :value="u.id" x-model="form.custodians"><span x-text="userName(u.id)"></span><small x-text="orgOf(u.msp)"></small></label>
+            </template>
+          </fieldset>
+          <fieldset class="field grow">
+            <legend>Exam centres</legend>
+            <template x-for="u in usersByRole('centre')" :key="u.id">
+              <label class="mark"><input type="checkbox" class="bubble-input" :value="u.id" x-model="form.centres"><span x-text="userName(u.id)"></span></label>
+            </template>
+          </fieldset>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn" :aria-busy="busy === 'create'">Create exam</button>
+          <button type="button" class="btn quiet" @click="view = 'empty'">Cancel</button>
+        </div>
+      </form>
+    </section>
 
-      <!-- Empty -->
-      <article x-show="view === 'empty'" class="empty">
-        <h2>Select an exam</h2>
-        <p class="muted" x-text="me?.role === 'board' ? 'Pick an exam on the left, or create a new one.' : 'Pick an exam on the left.'"></p>
-      </article>
+    <!-- Nothing selected -->
+    <section x-show="view === 'empty'" class="blank">
+      <h1 class="sheet-title">No exam open</h1>
+      <p x-text="me?.role === 'board' ? 'Choose an exam from the register, or create a new one.' : 'Choose an exam from the register.'"></p>
+    </section>
 
-      <!-- Exam detail -->
-      <template x-if="view === 'exam' && detail && me">
-        <div>
-          <article class="exam-head">
-            <div class="exam-head-row">
-              <hgroup>
-                <h2 x-text="detail.exam.title"></h2>
-                <p><code x-text="detail.exam.examId"></code> · created by <span x-text="detail.exam.createdBy"></span></p>
-              </hgroup>
-              <span class="badge big" :class="'s-' + detail.exam.status" x-text="detail.exam.status"></span>
-            </div>
-            <div class="stats">
-              <div><small>Starts</small><strong x-text="fmtTime(detail.exam.startTime)"></strong></div>
-              <div><small>Time-lock</small><strong :class="countdown(detail.exam.startTime).past ? 'ok' : 'warn'" x-text="countdown(detail.exam.startTime).label"></strong></div>
-              <div><small>Key shares released</small><strong x-text="`${detail.exam.releasedCount} / ${detail.exam.k} needed (of ${detail.exam.n})`"></strong></div>
-              <div><small>Centres</small><strong x-text="detail.exam.centres.length"></strong></div>
-            </div>
-            <div class="progress" :style="`--p:${Math.min(100, detail.exam.releasedCount / detail.exam.k * 100)}%`" aria-hidden="true"><span></span></div>
-          </article>
+    <!-- Exam -->
+    <template x-if="view === 'exam' && detail && me">
+      <article class="exam">
+        <header class="exam-head">
+          <dl class="fields">
+            <div><dt>Exam ID</dt><dd class="mono" x-text="detail.exam.examId"></dd></div>
+            <div><dt>Starts</dt><dd x-text="fmtTime(detail.exam.startTime)"></dd></div>
+            <div><dt>Set by</dt><dd x-text="detail.exam.createdBy"></dd></div>
+            <div><dt>Centres</dt><dd x-text="detail.exam.centres.length"></dd></div>
+            <div><dt>Status</dt><dd><span class="status" :class="'st-' + detail.exam.status" x-text="statusLabel(detail.exam.status)"></span></dd></div>
+          </dl>
+          <h1 class="exam-title" x-text="detail.exam.title"></h1>
 
-          <div class="tabs">
-            <div role="tablist" aria-label="Exam sections" class="tablist">
-              <template x-for="t in tabsFor()" :key="t.id">
-                <button type="button" role="tab" :id="'tab-' + t.id" :aria-selected="tab === t.id ? 'true' : 'false'" @click="setTab(t.id)" x-text="t.label"></button>
-              </template>
-            </div>
-
-            <!-- Overview -->
-            <div role="tabpanel" aria-labelledby="tab-overview" x-show="tab === 'overview'">
-              <div class="panel">
-                <template x-if="me?.role === 'board' && detail.exam.status === 'CREATED'">
-                  <article class="callout">
-                    <h3>Upload &amp; seal the question paper</h3>
-                    <p class="muted">The paper is encrypted with a fresh AES-256 key. The key is split <span x-text="`${detail.exam.k}-of-${detail.exam.n}`"></span> with Shamir secret sharing and each share is sealed to one custodian. A unique variant is generated for every centre, and all commitments go on-chain in one transaction.</p>
-                    <div role="group">
-                      <button class="secondary" @click="loadSample()">Load sample paper</button>
-                      <label class="file-btn secondary" role="button">Upload JSON file<input type="file" accept="application/json" @change="loadFile($event, 'paperText')" hidden></label>
-                    </div>
-                    <textarea x-model="paperText" rows="10" placeholder='{"title":"...","questions":[{"id":"Q1","text":"...","options":[{"id":"A","text":"..."}]}]}' class="mono"></textarea>
-                    <button @click="uploadPaper()" :aria-busy="busy === 'upload'" :disabled="!paperText">Encrypt, split &amp; seal on ledger</button>
-                  </article>
+          <div class="lock">
+            <div class="shares">
+              <p class="lock-label" x-text="`Key shares: ${detail.exam.releasedCount} released, ${detail.exam.k} of ${detail.exam.n} needed`"></p>
+              <ol class="bubbles" :aria-label="`${detail.exam.releasedCount} of ${detail.exam.n} shares released`">
+                <template x-for="s in shareSlots()" :key="s.key">
+                  <li :class="s.gate ? 'gate' : 'slot'" :aria-hidden="s.gate ? 'true' : null">
+                    <template x-if="!s.gate"><span class="bubble big" :class="{ filled: s.filled }" aria-hidden="true"></span></template>
+                    <span :class="s.gate ? '' : 'slot-label'" x-text="s.label"></span>
+                  </li>
                 </template>
+              </ol>
+            </div>
+            <div class="timer" :class="countdown(detail.exam.startTime).past ? 'is-past' : 'is-locked'">
+              <p class="lock-label" x-text="countdown(detail.exam.startTime).past ? 'Time-lock' : 'Opens in'"></p>
+              <p class="digits" x-text="countdown(detail.exam.startTime).past ? 'Lifted' : countdown(detail.exam.startTime).digits"></p>
+            </div>
+          </div>
+        </header>
 
-                <template x-if="me?.role === 'custodian'">
-                  <article class="callout">
-                    <h3>Your key share</h3>
-                    <template x-if="myShare">
-                      <div>
-                        <dl class="kv">
-                          <dt>Share index (x)</dt><dd x-text="myShare.x"></dd>
-                          <dt>On-chain commitment</dt><dd><code class="hash" x-text="myShare.commitment"></code></dd>
-                          <dt>Sealed share hash</dt><dd><code class="hash" x-text="myShare.sealedShareHash"></code></dd>
-                          <dt>Status</dt><dd><span class="badge" :class="myShare.released ? 's-OPEN' : 's-SEALED'" x-text="myShare.released ? 'Released' : 'Held'"></span></dd>
-                        </dl>
-                        <button @click="openRelease()" :disabled="myShare.released">Release my share</button>
-                        <small class="muted block">The chaincode accepts the share only after the exam start time. Every attempt is recorded permanently on the ledger, including early ones.</small>
-                      </div>
+        <div class="tablist" role="tablist" aria-label="Exam sections" x-show="tabsFor().length > 1" @keydown.right.prevent="moveTab(1)" @keydown.left.prevent="moveTab(-1)" @keydown.home.prevent="moveTab(0, true)" @keydown.end.prevent="moveTab(-1, true)">
+          <template x-for="t in tabsFor()" :key="t.id">
+            <button type="button" role="tab" :id="'tab-' + t.id" :aria-controls="'panel-' + t.id"
+                    :aria-selected="tab === t.id ? 'true' : 'false'" :tabindex="tab === t.id ? 0 : -1"
+                    @click="setTab(t.id)" x-text="t.label"></button>
+          </template>
+        </div>
+
+        <!-- Overview -->
+        <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" x-show="tab === 'overview'" class="panel">
+
+          <template x-if="me?.role === 'board' && detail.exam.status === 'CREATED'">
+            <div class="task">
+              <h2>Upload and seal the paper</h2>
+              <p>The paper is encrypted with a new key, the key is split <span x-text="`${detail.exam.k}-of-${detail.exam.n}`"></span> between the custodians, and every centre gets its own shuffled copy. All of it goes on the ledger in one transaction.</p>
+              <div class="btn-row">
+                <button class="btn quiet" @click="loadSample()">Use the sample physics paper</button>
+                <label class="btn quiet" role="button" tabindex="0" @keydown.enter.prevent="$el.querySelector('input').click()" @keydown.space.prevent="$el.querySelector('input').click()">Choose a JSON file<input type="file" accept="application/json" @change="loadFile($event, 'paperText')" hidden></label>
+              </div>
+              <label class="field"><span>Paper (JSON)</span>
+                <textarea x-model="paperText" rows="10" class="code" spellcheck="false" placeholder='{"title":"…","questions":[{"id":"Q1","text":"…","options":[{"id":"A","text":"…"}]}]}'></textarea>
+              </label>
+              <button class="btn" @click="uploadPaper()" :aria-busy="busy === 'upload'" :disabled="!paperText">Seal paper</button>
+            </div>
+          </template>
+
+          <template x-if="me?.role === 'board' && detail.exam.status !== 'CREATED' && !detail.paper">
+            <p class="hint">Sealed on the ledger.</p>
+          </template>
+
+          <template x-if="me?.role === 'custodian'">
+            <div class="task">
+              <h2>Your key share</h2>
+              <template x-if="myShare">
+                <div>
+                  <dl class="kv">
+                    <dt>Share number</dt><dd x-text="myShare.x"></dd>
+                    <dt>State</dt><dd><span class="status" :class="myShare.released ? 'st-OPEN' : 'st-SEALED'" x-text="myShare.released ? 'Released' : 'Held by you'"></span></dd>
+                    <dt>Ledger commitment</dt><dd><code class="hash" x-text="myShare.commitment"></code></dd>
+                    <dt>Sealed copy hash</dt><dd><code class="hash" x-text="myShare.sealedShareHash"></code></dd>
+                  </dl>
+                  <button class="btn" @click="openRelease()" :disabled="myShare.released" :aria-busy="busy === 'release'"
+                          x-text="myShare.released ? 'Share released' : 'Release my share'"></button>
+                  <p class="hint">The smart contract accepts your share only after the start time. Every attempt is recorded on the ledger, early ones included.</p>
+                </div>
+              </template>
+              <p class="hint" x-show="!myShare">The board has not sealed the paper yet, so you hold no share.</p>
+            </div>
+          </template>
+
+          <template x-if="me?.role === 'centre'">
+            <div class="task">
+              <h2>Your centre's paper</h2>
+              <p>It opens once <span x-text="detail.exam.k"></span> custodians have released their shares. The key is rebuilt and checked against the ledger, the file is checked against its recorded hash, and the access is logged.</p>
+              <button class="btn" @click="openPaper()" :aria-busy="busy === 'paper'" :disabled="detail.exam.status !== 'OPEN'"
+                      x-text="detail.exam.status === 'OPEN' ? 'Open paper' : 'Paper is still locked'"></button>
+            </div>
+          </template>
+
+          <template x-if="lastResult">
+            <div class="outcome" :class="lastResult.ok ? 'is-good' : 'is-bad'" role="status">
+              <h2 x-text="lastResult.title"></h2>
+              <p x-text="lastResult.body"></p>
+            </div>
+          </template>
+
+          <template x-if="detail.paper">
+            <div class="record">
+              <h2>On the ledger</h2>
+              <dl class="kv">
+                <dt>Ciphertext hash</dt><dd><code class="hash" x-text="detail.exam.paperHash"></code></dd>
+                <dt>Key commitment</dt><dd><code class="hash" x-text="detail.exam.keyCommitment"></code></dd>
+                <dt>Questions</dt><dd x-text="detail.paper.questionCount"></dd>
+                <dt>Sealed in transaction</dt><dd><code class="hash" x-text="detail.paper.sealTx"></code></dd>
+              </dl>
+
+              <h3>Key shares</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th scope="col">Custodian</th><th scope="col">Share</th><th scope="col">Commitment, sha256(share ‖ salt)</th></tr></thead>
+                  <tbody>
+                    <template x-for="s in detail.shareCommitments" :key="s.custodianId">
+                      <tr><td x-text="userName(s.custodianId)"></td><td x-text="s.x"></td><td><code class="hash" x-text="s.commitment"></code></td></tr>
                     </template>
-                    <p class="muted" x-show="!myShare">The paper has not been sealed yet.</p>
-                  </article>
-                </template>
+                  </tbody>
+                </table>
+              </div>
 
-                <template x-if="me?.role === 'centre'">
-                  <article class="callout">
-                    <h3>Your centre's paper</h3>
-                    <p class="muted">The paper can be opened only after <span x-text="detail.exam.k"></span> custodians have released their shares. The key is rebuilt and checked against the on-chain commitment, the ciphertext hash is verified, and the access is logged on the ledger.</p>
-                    <button @click="openPaper()" :aria-busy="busy === 'paper'" :disabled="detail.exam.status !== 'OPEN'">Open paper</button>
-                  </article>
-                </template>
-
-                <template x-if="lastResult">
-                  <article class="result" :class="lastResult.ok ? 'good' : 'bad'">
-                    <strong x-text="lastResult.title"></strong>
-                    <p x-text="lastResult.body"></p>
-                  </article>
-                </template>
-
-                <template x-if="detail.paper">
-                  <article>
-                    <h3>On-chain commitments</h3>
-                    <dl class="kv">
-                      <dt>Master ciphertext hash</dt><dd><code class="hash" x-text="detail.exam.paperHash"></code></dd>
-                      <dt>Key commitment</dt><dd><code class="hash" x-text="detail.exam.keyCommitment"></code></dd>
-                      <dt>Questions</dt><dd x-text="detail.paper.questionCount"></dd>
-                      <dt>Seal transaction</dt><dd><code class="hash" x-text="detail.paper.sealTx"></code></dd>
-                    </dl>
-                    <h4>Key shares</h4>
-                    <table class="striped">
-                      <thead><tr><th>Custodian</th><th>x</th><th>Commitment sha256(share‖salt)</th></tr></thead>
+              <template x-if="detail.variants && detail.variants.length">
+                <div>
+                  <h3>Centre copies</h3>
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th scope="col">Centre</th><th scope="col">Fingerprint hash</th><th scope="col">Ciphertext hash</th></tr></thead>
                       <tbody>
-                        <template x-for="s in detail.shareCommitments" :key="s.custodianId">
-                          <tr><td x-text="s.custodianId"></td><td x-text="s.x"></td><td><code class="hash" x-text="s.commitment"></code></td></tr>
+                        <template x-for="v in detail.variants" :key="v.centreId">
+                          <tr><td x-text="userName(v.centreId)"></td><td><code class="hash" x-text="v.fingerprintHash"></code></td><td><code class="hash" x-text="v.ciphertextHash"></code></td></tr>
                         </template>
                       </tbody>
                     </table>
-                    <template x-if="detail.variants && detail.variants.length">
-                      <div>
-                        <h4>Centre variants</h4>
-                        <table class="striped">
-                          <thead><tr><th>Centre</th><th>Fingerprint hash</th><th>Ciphertext hash</th></tr></thead>
-                          <tbody>
-                            <template x-for="v in detail.variants" :key="v.centreId">
-                              <tr><td x-text="v.centreId"></td><td><code class="hash" x-text="v.fingerprintHash"></code></td><td><code class="hash" x-text="v.ciphertextHash"></code></td></tr>
-                            </template>
-                          </tbody>
-                        </table>
-                      </div>
-                    </template>
-                  </article>
-                </template>
-              </div>
-            </div>
-
-            <!-- Paper (centre) -->
-            <div role="tabpanel" aria-labelledby="tab-paper" x-show="tab === 'paper'">
-              <div class="panel">
-                <template x-if="paperView">
-                  <article class="paper">
-                    <div class="verified">
-                      <span class="badge s-OPEN">&#10003; key matches on-chain commitment</span>
-                      <span class="badge s-OPEN">&#10003; ciphertext matches on-chain hash</span>
-                      <small class="muted">access tx <code x-text="short(paperView.accessTx)"></code></small>
-                    </div>
-                    <h3 x-text="paperView.variant.title"></h3>
-                    <ol class="questions">
-                      <template x-for="q in paperView.variant.questions" :key="q.id">
-                        <li>
-                          <p x-text="q.text"></p>
-                          <ol type="A" class="options">
-                            <template x-for="o in q.options" :key="o.id"><li x-text="o.text"></li></template>
-                          </ol>
-                        </li>
-                      </template>
-                    </ol>
-                    <button class="secondary" @click="downloadJSON(paperView.variant, detail.exam.examId + '-' + me?.id + '.json')">Download JSON</button>
-                  </article>
-                </template>
-                <p class="muted" x-show="!paperView">Open the paper from the Overview tab.</p>
-              </div>
-            </div>
-
-            <!-- Custody -->
-            <div role="tabpanel" aria-labelledby="tab-custody" x-show="tab === 'custody'">
-              <div class="panel">
-                <template x-for="c in custodyCentres()" :key="c">
-                  <article>
-                    <header class="row">
-                      <h3 x-text="c"></h3>
-                      <template x-if="custody[c]">
-                        <span>
-                          <span class="muted">holder:</span> <strong x-text="custody[c].state.holder"></strong>
-                          <span class="badge" :class="custody[c].state.delivered ? 's-OPEN' : 's-SEALED'" x-text="custody[c].state.delivered ? 'Delivered' : 'In transit'"></span>
-                        </span>
-                      </template>
-                    </header>
-                    <template x-if="custody[c]">
-                      <div>
-                        <ol class="timeline">
-                          <template x-for="ev in custody[c].events" :key="ev.seq">
-                            <li :class="{alert: ev.sealMismatch}">
-                              <strong x-text="`${ev.from} → ${ev.to}`"></strong>
-                              <span class="muted" x-text="` @ ${ev.location} · seal ${ev.sealNo} · ${fmtTime(ev.timestamp)}`"></span>
-                              <span class="badge s-ALERT" x-show="ev.sealMismatch">seal mismatch</span>
-                              <small class="muted block" x-show="ev.note" x-text="ev.note"></small>
-                            </li>
-                          </template>
-                          <li x-show="custody[c].events.length === 0" class="muted">Sealed packet is with <span x-text="custody[c].state.holder"></span>. No handovers yet.</li>
-                        </ol>
-                        <template x-if="custody[c].state.holder === me?.id && !custody[c].state.delivered">
-                          <form class="handover" @submit.prevent="handover(c)">
-                            <div class="grid">
-                              <select x-model="hand[c].to" required aria-label="Hand over to">
-                                <option value="">Hand over to…</option>
-                                <template x-for="u in handoverTargets(c)" :key="u.id"><option :value="u.id" x-text="u.label"></option></template>
-                              </select>
-                              <input x-model="hand[c].location" placeholder="Location" required aria-label="Location">
-                              <input x-model="hand[c].sealNo" placeholder="Seal number" required aria-label="Seal number">
-                            </div>
-                            <input x-model="hand[c].note" placeholder="Note (optional)" aria-label="Note">
-                            <button type="submit" :aria-busy="busy === 'hand-' + c">Sign handover</button>
-                          </form>
-                        </template>
-                      </div>
-                    </template>
-                    <p class="muted" x-show="!custody[c]">Custody starts when the paper is sealed.</p>
-                  </article>
-                </template>
-              </div>
-            </div>
-
-            <!-- Attempts -->
-            <div role="tabpanel" aria-labelledby="tab-attempts" x-show="tab === 'attempts'">
-              <div class="panel">
-                <article>
-                  <h3>Key-share release attempts</h3>
-                  <p class="muted">Every attempt is committed to the ledger, including rejected ones. The share itself is sent as transient data, so a rejected attempt never puts it in a block.</p>
-                  <table class="striped">
-                    <thead><tr><th>Time</th><th>Custodian</th><th>Caller</th><th>Outcome</th><th>Detail</th></tr></thead>
-                    <tbody>
-                      <template x-for="a in attempts" :key="a.txId">
-                        <tr :class="a.outcome === 'ACCEPTED' ? '' : 'row-bad'">
-                          <td x-text="fmtTime(a.txTime)"></td><td x-text="a.custodianId"></td><td x-text="`${a.caller} (${a.callerMsp})`"></td>
-                          <td><span class="badge" :class="a.outcome === 'ACCEPTED' ? 's-OPEN' : 's-ALERT'" x-text="a.outcome"></span></td>
-                          <td x-text="a.detail"></td>
-                        </tr>
-                      </template>
-                      <tr x-show="attempts.length === 0"><td colspan="5" class="muted">No attempts yet.</td></tr>
-                    </tbody>
-                  </table>
-                </article>
-              </div>
-            </div>
-
-            <!-- Leak trace -->
-            <div role="tabpanel" aria-labelledby="tab-leak" x-show="tab === 'leak'">
-              <div class="panel">
-                <article class="callout">
-                  <h3>Trace a leaked paper</h3>
-                  <p class="muted">Paste a leaked copy as JSON. A complete copy is matched exactly through the on-chain fingerprint index. A partial copy, such as a photo of a few questions, is scored against every centre's variant, and the best match is checked against its pre-committed fingerprint.</p>
-                  <div role="group">
-                    <label class="file-btn secondary" role="button">Upload leaked JSON<input type="file" accept="application/json" @change="loadFile($event, 'leakText')" hidden></label>
-                    <button class="secondary" @click="trimLeak(3)" :disabled="!leakText">Keep only 3 questions</button>
                   </div>
-                  <textarea x-model="leakText" rows="8" class="mono" placeholder='{"title":"...","questions":[{"id":"Q4","number":3,"options":[{"id":"C"},{"id":"A"},...]}]}'></textarea>
-                  <button @click="traceLeak()" :aria-busy="busy === 'trace'" :disabled="!leakText">Trace leak &amp; record on ledger</button>
-                </article>
-                <template x-if="trace">
-                  <article class="result" :class="trace.method === 'INCONCLUSIVE' ? 'bad' : 'good'">
-                    <h3 x-text="trace.method === 'INCONCLUSIVE' ? 'Inconclusive' : `Leaked from ${trace.matchedCentreId}`"></h3>
-                    <p>
-                      <span class="badge" x-text="trace.method"></span>
-                      <span class="badge s-OPEN" x-show="trace.verifiedOnChain">&#10003; exact fingerprint found on-chain</span>
-                      <span class="badge s-SEALED" x-show="trace.method === 'BEST_MATCH'" x-text="`statistical match · lead ${(trace.marginBp / 100).toFixed(1)}% over next centre`"></span>
-                      <span class="badge s-OPEN" x-show="trace.seedConsistent">&#10003; scored variant = committed variant</span>
-                      <small class="muted" x-text="`${trace.observedCount} question(s) observed · trace ${trace.traceId} · tx ${short(trace.traceTx)}`"></small>
-                    </p>
-                    <div class="bars">
-                      <template x-for="r in trace.ranking" :key="r.centreId">
-                        <div class="bar-row">
-                          <span x-text="r.centreId"></span>
-                          <div class="bar"><span :style="`width:${r.scoreBp / 100}%`"></span></div>
-                          <span x-text="(r.scoreBp / 100).toFixed(1) + '%'"></span>
-                        </div>
-                      </template>
-                    </div>
-                    <template x-if="trace.custodyLog">
-                      <div>
-                        <h4>Chain of custody for this packet</h4>
-                        <ol class="timeline">
-                          <template x-for="ev in trace.custodyLog.events" :key="ev.seq">
-                            <li :class="{alert: ev.sealMismatch}">
-                              <strong x-text="`${ev.from} → ${ev.to}`"></strong>
-                              <span class="muted" x-text="` @ ${ev.location} · seal ${ev.sealNo} · ${fmtTime(ev.timestamp)}`"></span>
-                              <span class="badge s-ALERT" x-show="ev.sealMismatch">seal mismatch</span>
-                            </li>
-                          </template>
-                        </ol>
-                      </div>
-                    </template>
-                  </article>
+                </div>
+              </template>
+            </div>
+          </template>
+        </section>
+
+        <!-- Paper (centre) -->
+        <section role="tabpanel" id="panel-paper" aria-labelledby="tab-paper" x-show="tab === 'paper'" class="panel">
+          <template x-if="paperView">
+            <div class="paper">
+              <ul class="checks">
+                <li>Key matches the ledger commitment</li>
+                <li>File matches the ledger hash</li>
+                <li>Access logged in transaction <code class="hash" x-text="short(paperView.accessTx)"></code></li>
+              </ul>
+              <h2 class="paper-title" x-text="paperView.variant.title"></h2>
+              <ol class="questions">
+                <template x-for="q in paperView.variant.questions" :key="q.id">
+                  <li>
+                    <p x-text="q.text"></p>
+                    <ol class="options">
+                      <template x-for="o in q.options" :key="o.id"><li x-text="o.text"></li></template>
+                    </ol>
+                  </li>
+                </template>
+              </ol>
+              <button class="btn quiet" @click="downloadJSON(paperView.variant, detail.exam.examId + '-' + me?.id + '.json')">Download as JSON</button>
+            </div>
+          </template>
+          <p class="hint" x-show="!paperView">Open the paper from the Overview tab once the exam has started.</p>
+        </section>
+
+        <!-- Custody -->
+        <section role="tabpanel" id="panel-custody" aria-labelledby="tab-custody" x-show="tab === 'custody'" class="panel">
+          <template x-for="c in custodyCentres()" :key="c">
+            <div class="packet">
+              <div class="packet-head">
+                <h2 x-text="`Packet for ${userName(c)}`"></h2>
+                <template x-if="custody[c]">
+                  <p class="packet-state">
+                    <span class="status" :class="custody[c].state.delivered ? 'st-OPEN' : 'st-SEALED'" x-text="custody[c].state.delivered ? 'Delivered' : 'In transit'"></span>
+                    <span x-text="`With ${userName(custody[c].state.holder)}`"></span>
+                  </p>
                 </template>
               </div>
-            </div>
-
-            <!-- Audit -->
-            <div role="tabpanel" aria-labelledby="tab-audit" x-show="tab === 'audit'">
-              <div class="panel">
-                <article>
-                  <h3>Ledger audit trail</h3>
-                  <ol class="timeline">
-                    <template x-for="ev in audit.events" :key="ev.txId">
-                      <li :class="{alert: /REJECTED|MISMATCH/.test(ev.detail)}">
-                        <span class="badge" :class="'a-' + ev.type" x-text="ev.type"></span>
-                        <strong x-text="ev.actor"></strong> <small class="muted" x-text="ev.actorMsp"></small>
-                        <span class="muted" x-text="' · ' + fmtTime(ev.timestamp)"></span>
-                        <small class="block mono" x-text="ev.detail"></small>
+              <template x-if="custody[c]">
+                <div>
+                  <ol class="trail">
+                    <li class="trail-start" x-text="`Sealed and held by ${userName(custody[c].events.length ? custody[c].events[0].from : custody[c].state.holder)}`"></li>
+                    <template x-for="ev in custody[c].events" :key="ev.seq">
+                      <li :class="{ 'is-alert': ev.sealMismatch }">
+                        <p class="trail-main"><b x-text="userName(ev.from)"></b> handed it to <b x-text="userName(ev.to)"></b></p>
+                        <p class="trail-meta">
+                          <span x-text="ev.location"></span>
+                          <span>Seal <span class="mono" x-text="ev.sealNo"></span></span>
+                          <time x-text="fmtTime(ev.timestamp)"></time>
+                        </p>
+                        <p class="trail-flag" x-show="ev.sealMismatch">Seal number does not match the one recorded at sealing</p>
+                        <p class="trail-note" x-show="ev.note" x-text="ev.note"></p>
                       </li>
                     </template>
                   </ol>
-                  <details>
-                    <summary>Exam record history (GetHistoryForKey)</summary>
-                    <table class="striped">
-                      <thead><tr><th>Time</th><th>Tx</th><th>Status</th><th>Released</th></tr></thead>
-                      <tbody>
-                        <template x-for="h in audit.history" :key="h.txId">
-                          <tr><td x-text="fmtTime(h.timestamp)"></td><td><code x-text="short(h.txId)"></code></td>
-                              <td x-text="safeParse(h.value).status"></td><td x-text="safeParse(h.value).releasedCount"></td></tr>
-                        </template>
-                      </tbody>
-                    </table>
-                  </details>
-                </article>
-              </div>
+                  <template x-if="custody[c].state.holder === me?.id && !custody[c].state.delivered">
+                    <form class="form handover" @submit.prevent="handover(c)">
+                      <h3>Hand over this packet</h3>
+                      <div class="field-row">
+                        <label class="field"><span>To</span>
+                          <select x-model="hand[c].to" required>
+                            <option value="">Choose who receives it</option>
+                            <template x-for="u in handoverTargets(c)" :key="u.id"><option :value="u.id" x-text="u.label"></option></template>
+                          </select>
+                        </label>
+                        <label class="field"><span>Location</span><input x-model="hand[c].location" required></label>
+                        <label class="field"><span>Seal number on the packet</span><input x-model="hand[c].sealNo" required class="mono-input"></label>
+                      </div>
+                      <label class="field"><span>Note (optional)</span><input x-model="hand[c].note"></label>
+                      <button type="submit" class="btn" :aria-busy="busy === 'hand-' + c">Sign handover</button>
+                    </form>
+                  </template>
+                </div>
+              </template>
+              <p class="hint" x-show="!custody[c]">Custody starts when the paper is sealed.</p>
             </div>
+          </template>
+        </section>
+
+        <!-- Release log -->
+        <section role="tabpanel" id="panel-attempts" aria-labelledby="tab-attempts" x-show="tab === 'attempts'" class="panel">
+          <h2>Release attempts</h2>
+          <p class="hint">Every attempt is written to the ledger, refused ones included. The share travels as transient data, so a refused attempt never puts it in a block.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Time</th><th scope="col">Share of</th><th scope="col">Signed by</th><th scope="col">Result</th><th scope="col">Reason</th></tr></thead>
+              <tbody>
+                <template x-for="a in attempts" :key="a.txId">
+                  <tr :class="{ 'is-refused': a.outcome !== 'ACCEPTED' }">
+                    <td x-text="fmtTime(a.txTime)"></td>
+                    <td x-text="userName(a.custodianId)"></td>
+                    <td x-text="`${a.caller}, ${orgOf(a.callerMsp)}`"></td>
+                    <td><span class="status" :class="a.outcome === 'ACCEPTED' ? 'st-OPEN' : 'st-ALERT'" x-text="outcomeLabel(a.outcome)"></span></td>
+                    <td class="detail-cell" x-text="a.detail"></td>
+                  </tr>
+                </template>
+                <tr x-show="attempts.length === 0"><td colspan="5" class="hint">No one has tried to release a share yet.</td></tr>
+              </tbody>
+            </table>
           </div>
-        </div>
-      </template>
+        </section>
+
+        <!-- Leak trace -->
+        <section role="tabpanel" id="panel-leak" aria-labelledby="tab-leak" x-show="tab === 'leak'" class="panel">
+          <div class="task">
+            <h2>Trace a leaked copy</h2>
+            <p>Paste the leaked copy as JSON. A complete copy is looked up directly by its fingerprint on the ledger. A partial copy, such as a photo of a few questions, is scored against every centre's copy, and the best match is checked against the fingerprint committed at sealing.</p>
+            <div class="btn-row">
+              <label class="btn quiet" role="button" tabindex="0" @keydown.enter.prevent="$el.querySelector('input').click()" @keydown.space.prevent="$el.querySelector('input').click()">Choose a JSON file<input type="file" accept="application/json" @change="loadFile($event, 'leakText')" hidden></label>
+              <button class="btn quiet" @click="trimLeak(3)" :disabled="!leakText">Keep only 3 questions</button>
+            </div>
+            <label class="field"><span>Leaked copy (JSON)</span>
+              <textarea x-model="leakText" rows="8" class="code" spellcheck="false" placeholder='{"title":"…","questions":[{"id":"Q4","number":3,"options":[{"id":"C"},{"id":"A"},…]}]}'></textarea>
+            </label>
+            <button class="btn" @click="traceLeak()" :aria-busy="busy === 'trace'" :disabled="!leakText">Trace and record on the ledger</button>
+          </div>
+
+          <template x-if="trace">
+            <div class="verdict" :class="trace.method === 'INCONCLUSIVE' ? 'is-bad' : 'is-good'">
+              <p class="verdict-kicker" x-text="methodLabel(trace.method)"></p>
+              <h2 class="verdict-title" x-text="trace.method === 'INCONCLUSIVE' ? 'No centre can be named' : `Leaked from ${userName(trace.matchedCentreId)}`"></h2>
+              <ul class="checks">
+                <li x-show="trace.verifiedOnChain">This exact fingerprint is recorded on the ledger for that centre</li>
+                <li x-show="trace.method === 'BEST_MATCH'" x-text="`It scores ${(trace.marginBp / 100).toFixed(1)} points ahead of the next centre`"></li>
+                <li x-show="trace.seedConsistent">The scored copy is the one committed at sealing</li>
+              </ul>
+              <p class="hint" x-text="`Based on ${trace.observedCount} question${trace.observedCount === 1 ? '' : 's'}. Recorded as ${trace.traceId} in transaction ${short(trace.traceTx)}.`"></p>
+
+              <h3>How each centre scored</h3>
+              <ol class="ranking">
+                <template x-for="r in trace.ranking" :key="r.centreId">
+                  <li :class="{ 'is-top': r.centreId === trace.matchedCentreId && trace.method !== 'INCONCLUSIVE' }">
+                    <span class="rank-name" x-text="userName(r.centreId)"></span>
+                    <span class="rank-bar" aria-hidden="true"><span :style="`inline-size:${r.scoreBp / 100}%`"></span></span>
+                    <span class="rank-score" x-text="(r.scoreBp / 100).toFixed(1) + '%'"></span>
+                  </li>
+                </template>
+              </ol>
+
+              <template x-if="trace.custodyLog">
+                <div>
+                  <h3>Who handled that packet</h3>
+                  <ol class="trail">
+                    <li class="trail-start" x-show="trace.custodyLog.events.length === 0">No handovers were recorded. The packet never left the board.</li>
+                    <template x-for="ev in trace.custodyLog.events" :key="ev.seq">
+                      <li :class="{ 'is-alert': ev.sealMismatch }">
+                        <p class="trail-main"><b x-text="userName(ev.from)"></b> handed it to <b x-text="userName(ev.to)"></b></p>
+                        <p class="trail-meta">
+                          <span x-text="ev.location"></span>
+                          <span>Seal <span class="mono" x-text="ev.sealNo"></span></span>
+                          <time x-text="fmtTime(ev.timestamp)"></time>
+                        </p>
+                        <p class="trail-flag" x-show="ev.sealMismatch">Seal number does not match the one recorded at sealing</p>
+                      </li>
+                    </template>
+                  </ol>
+                </div>
+              </template>
+            </div>
+          </template>
+        </section>
+
+        <!-- Audit -->
+        <section role="tabpanel" id="panel-audit" aria-labelledby="tab-audit" x-show="tab === 'audit'" class="panel">
+          <h2>Audit trail</h2>
+          <p class="hint">One entry per ledger transaction for this exam, oldest first.</p>
+          <ol class="trail audit">
+            <template x-for="ev in audit.events" :key="ev.txId">
+              <li :class="{ 'is-alert': /REJECTED|MISMATCH|NOT_DELIVERED/.test(ev.detail) }">
+                <p class="trail-main"><b x-text="auditLabel(ev.type)"></b> by <span x-text="`${ev.actor}, ${orgOf(ev.actorMsp)}`"></span></p>
+                <p class="trail-meta"><time x-text="fmtTime(ev.timestamp)"></time><span class="mono" x-text="short(ev.txId)"></span></p>
+                <p class="trail-note mono" x-text="ev.detail"></p>
+              </li>
+            </template>
+          </ol>
+          <details class="history">
+            <summary>Every version of the exam record</summary>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Time</th><th scope="col">Transaction</th><th scope="col">Status</th><th scope="col">Shares released</th></tr></thead>
+                <tbody>
+                  <template x-for="h in audit.history" :key="h.txId">
+                    <tr><td x-text="fmtTime(h.timestamp)"></td><td><code class="hash" x-text="short(h.txId)"></code></td>
+                        <td x-text="statusLabel(safeParse(h.value).status)"></td><td x-text="safeParse(h.value).releasedCount"></td></tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      </article>
+    </template>
+  </main>
+</div>
+
+<!-- Release dialog -->
+<dialog id="release-dialog" aria-labelledby="release-title" closedby="any" @close="onReleaseClose($event)">
+  <h2 id="release-title">Release your key share</h2>
+  <p>Your password unlocks your sealed share so it can be sent to the ledger.</p>
+  <form method="dialog" @submit="releasePassword = $refs.relpw.value">
+    <button type="submit" value="release" hidden tabindex="-1" aria-hidden="true"></button>
+    <label class="field"><span>Password</span>
+      <input type="password" x-ref="relpw" autocomplete="current-password" autofocus required>
+    </label>
+    <div class="btn-row end">
+      <button type="submit" value="cancel" class="btn quiet" formnovalidate>Cancel</button>
+      <button type="submit" value="release" class="btn">Release share</button>
     </div>
-  </section>
+  </form>
+</dialog>
 
-  <!-- Release dialog -->
-  <dialog id="release-dialog" aria-labelledby="release-title" closedby="any" @close="onReleaseClose($event)">
-    <article>
-      <h1 id="release-title">Release key share</h1>
-      <p>Enter your password to unseal your share and submit it to the ledger.</p>
-      <form method="dialog" @submit="releasePassword = $refs.relpw.value">
-        <input type="password" x-ref="relpw" placeholder="Password" autocomplete="current-password" autofocus required aria-label="Password">
-        <footer>
-          <button type="submit" value="cancel" class="secondary" formnovalidate>Cancel</button>
-          <button type="submit" value="release">Release</button>
-        </footer>
-      </form>
-    </article>
-  </dialog>
-
-</main>
 </body>
 </html>

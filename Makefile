@@ -46,9 +46,8 @@ vet: ## go vet both modules
 	cd chaincode && go vet ./...
 	cd backend && go vet ./... && go vet -tags integration ./...
 
-frontend-vendor: ## Download Alpine.js and Pico CSS into frontend/vendor
+frontend-vendor: ## Download Alpine.js into frontend/vendor
 	curl -fsSL -o frontend/vendor/alpine.min.js https://cdn.jsdelivr.net/npm/alpinejs@3.14.9/dist/cdn.min.js
-	curl -fsSL -o frontend/vendor/pico.min.css https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css
 
 fabric-install: ## Download Fabric 2.5 binaries, images and samples into ~/fabric-samples
 	./network/scripts/install-fabric.sh

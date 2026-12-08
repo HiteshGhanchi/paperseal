@@ -52,7 +52,7 @@ The paper never touches the ledger. The ledger holds commitments, release record
 | Backend | Go 1.22, Fiber v2, `pgx` v5, `minio-go` v7, `golang-jwt` v5 |
 | Storage | PostgreSQL 16, MinIO |
 | Cryptography | AES-256-GCM, Shamir over GF(2^8), X25519 sealed boxes, Argon2id, SHA-256, HMAC-SHA256 |
-| Frontend | Static HTML, Alpine.js, Pico CSS (vendored under `frontend/vendor/`) |
+| Frontend | Static HTML, Alpine.js, hand-written CSS; Alpine and the fonts (Big Shoulders, Atkinson Hyperlegible) are vendored under `frontend/vendor/` |
 | Tooling | GNU Make, Docker Compose, Bash |
 
 ## Repository layout
