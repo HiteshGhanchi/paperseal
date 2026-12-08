@@ -12,13 +12,19 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("paperseal-dummy-password"), 10)
+
 func (s *Server) login(c *fiber.Ctx) error {
 	var in struct{ Username, Password string }
 	if err := c.BodyParser(&in); err != nil {
 		return badRequest("invalid JSON body")
 	}
 	u, err := s.Svc.DB.GetUser(c.Context(), in.Username)
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(in.Password)) != nil {
+	hash := dummyHash // compare even for unknown users so timing does not reveal valid usernames
+	if err == nil {
+		hash = []byte(u.PasswordHash)
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(in.Password)) != nil || err != nil {
 		return &service.Error{Status: http.StatusUnauthorized, Code: "UNAUTHORIZED", Msg: "invalid username or password"}
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{

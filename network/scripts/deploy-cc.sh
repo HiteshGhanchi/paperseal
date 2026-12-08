@@ -5,7 +5,7 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 need_samples
+trap 'rm -rf "$REPO/chaincode/vendor"' EXIT
 cd "$TN"
 ./network.sh deployCC -c "$CHANNEL" -ccn "$CC_NAME" -ccp "$REPO/chaincode" -ccl go \
   -ccv "${V:-1.0}" -ccs "${SEQ:-1}" -ccep "AND('Org1MSP.peer','Org2MSP.peer')"
-rm -rf "$REPO/chaincode/vendor"

@@ -65,7 +65,18 @@ func (s *Service) ReleaseShare(ctx context.Context, u *store.User, examID, passw
 	if err := json.Unmarshal(pt, &p); err != nil || p.ExamID != examID || p.CustodianID != u.ID {
 		return nil, fail(http.StatusInternalServerError, "INTERNAL", "sealed share does not belong to this exam/custodian")
 	}
-	res, err := s.Ledger.ReleaseShare(ctx, Caller(u), examID, u.ID, p.Share, p.Salt)
+	// Before the start time the attempt is submitted WITHOUT the share: the
+	// chaincode still records it (REJECTED_TIMELOCK) but no peer of any
+	// organisation ever receives the share early.
+	exam, err := s.Ledger.GetExam(ctx, Caller(u), examID)
+	if err != nil {
+		return nil, err
+	}
+	share, salt := p.Share, p.Salt
+	if st, _ := parseRFC3339(exam.StartTime); s.Ledger.Now(ctx).Before(st) {
+		share, salt = "", ""
+	}
+	res, err := s.Ledger.ReleaseShare(ctx, Caller(u), examID, u.ID, share, salt)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +134,11 @@ func (s *Service) DecryptVariant(ctx context.Context, u *store.User, examID stri
 	if err != nil || len(vcs) != 1 {
 		return nil, fail(http.StatusInternalServerError, "INTEGRITY", "variant commitment missing")
 	}
-	blobData, err := s.Blob.Get(ctx, objVariant(examID, u.ID))
+	vrow, err := s.DB.GetVariant(ctx, examID, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	blobData, err := s.Blob.Get(ctx, vrow.ObjectKey)
 	if err != nil {
 		return nil, err
 	}

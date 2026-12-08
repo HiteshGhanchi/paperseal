@@ -6,6 +6,7 @@ package ledger
 import (
 	"context"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/paperseal/chaincode/core"
@@ -48,7 +49,7 @@ type DevClock interface {
 	Advance(ctx context.Context, d time.Duration) error
 }
 
-var errRe = regexp.MustCompile(`PSERR\|([A-Z_]+)\|([^"\n]*)`)
+var errRe = regexp.MustCompile(`PSERR\|([A-Z_]+)\|([^\n]*)`)
 
 // ParseError recovers a typed chaincode error from err (directly, or from the
 // "PSERR|CODE|msg" text carried in Fabric gateway error details).
@@ -60,7 +61,11 @@ func ParseError(err error) *core.Error {
 		return e
 	}
 	if m := errRe.FindStringSubmatch(err.Error()); m != nil {
-		return &core.Error{Code: m[1], Msg: m[2]}
+		msg := m[2]
+		if i := strings.Index(msg, "; "); i >= 0 { // further joined gateway details
+			msg = msg[:i]
+		}
+		return &core.Error{Code: m[1], Msg: strings.TrimRight(msg, `"}) `)}
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ package config
 import (
 	"encoding/hex"
 	"fmt"
+	"log"
 	"os"
 )
 
@@ -44,7 +45,7 @@ func Load() (*Config, error) {
 		MinioSecretKey: env("PS_MINIO_SECRET_KEY", "paperseal-secret"),
 		MinioBucket:    env("PS_MINIO_BUCKET", "paperseal"),
 		MinioSSL:       env("PS_MINIO_SSL", "false") == "true",
-		JWTSecret:      []byte(env("PS_JWT_SECRET", "dev-only-secret-change-me")),
+		JWTSecret:      []byte(os.Getenv("PS_JWT_SECRET")),
 		FrontendDir:    env("PS_FRONTEND_DIR", "../frontend"),
 		SampleDir:      env("PS_SAMPLE_DIR", "../scripts/data"),
 		FabricChannel:  env("PS_FABRIC_CHANNEL", "mychannel"),
@@ -54,7 +55,24 @@ func Load() (*Config, error) {
 	if c.Mode != "dev" && c.Mode != "fabric" {
 		return nil, fmt.Errorf("PS_MODE must be dev or fabric")
 	}
-	mk, err := hex.DecodeString(env("PS_MASTER_KEY", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
+	mkHex := os.Getenv("PS_MASTER_KEY")
+	// Built-in secrets are only acceptable for the local dev ledger demo.
+	if len(c.JWTSecret) == 0 || mkHex == "" {
+		if c.Mode != "dev" {
+			return nil, fmt.Errorf("PS_JWT_SECRET and PS_MASTER_KEY must be set in %s mode", c.Mode)
+		}
+		log.Printf("WARNING: using built-in development secrets; set PS_JWT_SECRET and PS_MASTER_KEY for any real deployment")
+		if len(c.JWTSecret) == 0 {
+			c.JWTSecret = []byte("dev-only-secret-change-me-0123456789")
+		}
+		if mkHex == "" {
+			mkHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+		}
+	}
+	if len(c.JWTSecret) < 32 {
+		return nil, fmt.Errorf("PS_JWT_SECRET must be at least 32 bytes")
+	}
+	mk, err := hex.DecodeString(mkHex)
 	if err != nil || len(mk) != 32 {
 		return nil, fmt.Errorf("PS_MASTER_KEY must be 64 hex chars")
 	}

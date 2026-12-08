@@ -16,6 +16,10 @@ func TestParseError(t *testing.T) {
 	if e == nil || e.Code != "FORBIDDEN" || e.Msg != "only the current holder (board1) can hand over" {
 		t.Fatalf("%+v", e)
 	}
+	q := ParseError(errors.New(`endorse failed: PSERR|INVALID|examId "a b" must match ^x$; other detail`))
+	if q == nil || q.Msg != `examId "a b" must match ^x$` {
+		t.Fatalf("%+v", q)
+	}
 	if ParseError(errors.New("boom")) != nil {
 		t.Fatal("plain error parsed")
 	}

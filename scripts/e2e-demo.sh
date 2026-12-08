@@ -97,6 +97,7 @@ req investigator1 POST "/exams/$EXAM/leak-trace" "{\"leakedVariant\":$(cat "$OUT
 assert_status 200 "trace recorded on ledger"
 assert_eq "$(jq -r .method <<<"$BODY")" EXACT "method"
 assert_eq "$(jq -r .matchedCentreId <<<"$BODY")" centre2 "leaked from"
+assert_eq "$(jq -r .verifiedOnChain <<<"$BODY")" true "fingerprint found on-chain"
 
 step "LEAK: only a photo of 3 questions is found"
 jq '.questions |= .[2:5]' "$OUT/centre2-variant.json" > "$OUT/partial-leak.json"
@@ -104,7 +105,8 @@ req investigator1 POST "/exams/$EXAM/leak-trace" "{\"leakedVariant\":$(cat "$OUT
 assert_status 200 "partial trace recorded"
 assert_eq "$(jq -r .method <<<"$BODY")" BEST_MATCH "method"
 assert_eq "$(jq -r .matchedCentreId <<<"$BODY")" centre2 "leaked from"
-assert_eq "$(jq -r .verifiedOnChain <<<"$BODY")" true "verified against on-chain commitment"
+assert_eq "$(jq -r .seedConsistent <<<"$BODY")" true "scored variant matches its on-chain commitment"
+echo "  lead over runner-up: $(jq -r '.marginBp/100' <<<"$BODY")%"
 jq -r '.ranking[] | "    \(.centreId)  score=\(.scoreBp/100)%"' <<<"$BODY"
 echo "  custody of the leaked packet:"
 jq -r '.custodyLog.events[] | "    #\(.seq) \(.from) -> \(.to) @ \(.location) seal=\(.sealNo)\(if .sealMismatch then " (SEAL MISMATCH)" else "" end)"' <<<"$BODY"

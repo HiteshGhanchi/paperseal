@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/paperseal/backend/internal/paper"
 )
 
@@ -71,10 +73,20 @@ type ExamRow struct {
 	CreateTx  string
 }
 
-// InsertExam stores the off-chain exam row.
+// InsertExam stores the off-chain exam row (before the ledger call).
 func (s *Store) InsertExam(ctx context.Context, e ExamRow) error {
 	_, err := s.Pool.Exec(ctx, `INSERT INTO exams (id,title,start_time,k,n,created_by,create_tx) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 		e.ID, e.Title, e.StartTime, e.K, e.N, e.CreatedBy, e.CreateTx)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return ErrConflict
+	}
+	return err
+}
+
+// SetCreateTx records the ledger transaction that created the exam.
+func (s *Store) SetCreateTx(ctx context.Context, examID, txID string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE exams SET create_tx=$2 WHERE id=$1`, examID, txID)
 	return err
 }
 
@@ -87,6 +99,7 @@ type PaperRow struct {
 	Skeleton       paper.Skeleton
 	QuestionCount  int
 	SealTx         string
+	UploadedAt     time.Time
 }
 
 // SharedRow is a sealed share for one custodian.
@@ -108,8 +121,39 @@ type VariantRow struct {
 	CiphertextHash   string
 }
 
-// InsertSealed stores paper, shares and variants in one transaction.
-func InsertSealed(ctx context.Context, tx pgx.Tx, p PaperRow, shares []SharedRow, vars []VariantRow) error {
+// ErrConflict is returned when a row already exists.
+var ErrConflict = errors.New("store: already exists")
+
+// InsertSealed stores paper, shares and variants in one transaction. The papers
+// primary key acts as the per-exam upload claim: a second upload gets ErrConflict.
+func (s *Store) InsertSealed(ctx context.Context, p PaperRow, shares []SharedRow, vars []VariantRow) error {
+	err := s.InTx(ctx, func(tx pgx.Tx) error { return insertSealed(ctx, tx, p, shares, vars) })
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return ErrConflict
+	}
+	return err
+}
+
+// DeleteSealed removes an exam's paper, shares and variants (failed upload).
+func (s *Store) DeleteSealed(ctx context.Context, examID string) error {
+	return s.InTx(ctx, func(tx pgx.Tx) error {
+		for _, q := range []string{`DELETE FROM sealed_shares WHERE exam_id=$1`, `DELETE FROM variants WHERE exam_id=$1`, `DELETE FROM papers WHERE exam_id=$1`} {
+			if _, err := tx.Exec(ctx, q, examID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// DeleteExam removes an exam row (used when the ledger rejects creation).
+func (s *Store) DeleteExam(ctx context.Context, examID string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM exams WHERE id=$1`, examID)
+	return err
+}
+
+func insertSealed(ctx context.Context, tx pgx.Tx, p PaperRow, shares []SharedRow, vars []VariantRow) error {
 	skel, _ := json.Marshal(p.Skeleton)
 	if _, err := tx.Exec(ctx, `INSERT INTO papers (exam_id,object_key,ciphertext_hash,key_commitment,skeleton,question_count,seal_tx)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`, p.ExamID, p.ObjectKey, p.CiphertextHash, p.KeyCommitment, skel, p.QuestionCount, p.SealTx); err != nil {
@@ -130,9 +174,9 @@ func InsertSealed(ctx context.Context, tx pgx.Tx, p PaperRow, shares []SharedRow
 	return nil
 }
 
-// SetSealTx records the seal transaction id.
-func SetSealTx(ctx context.Context, tx pgx.Tx, examID, txID string) error {
-	_, err := tx.Exec(ctx, `UPDATE papers SET seal_tx=$2 WHERE exam_id=$1`, examID, txID)
+// SetSealTx records the seal transaction id once the ledger has committed.
+func (s *Store) SetSealTx(ctx context.Context, examID, txID string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE papers SET seal_tx=$2 WHERE exam_id=$1`, examID, txID)
 	return err
 }
 
@@ -140,8 +184,8 @@ func SetSealTx(ctx context.Context, tx pgx.Tx, examID, txID string) error {
 func (s *Store) GetPaper(ctx context.Context, examID string) (*PaperRow, error) {
 	var p PaperRow
 	var skel []byte
-	err := s.Pool.QueryRow(ctx, `SELECT exam_id,object_key,ciphertext_hash,key_commitment,skeleton,question_count,seal_tx FROM papers WHERE exam_id=$1`, examID).
-		Scan(&p.ExamID, &p.ObjectKey, &p.CiphertextHash, &p.KeyCommitment, &skel, &p.QuestionCount, &p.SealTx)
+	err := s.Pool.QueryRow(ctx, `SELECT exam_id,object_key,ciphertext_hash,key_commitment,skeleton,question_count,seal_tx,uploaded_at FROM papers WHERE exam_id=$1`, examID).
+		Scan(&p.ExamID, &p.ObjectKey, &p.CiphertextHash, &p.KeyCommitment, &skel, &p.QuestionCount, &p.SealTx, &p.UploadedAt)
 	if err != nil {
 		return nil, notFound(err)
 	}

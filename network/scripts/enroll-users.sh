@@ -22,13 +22,18 @@ for entry in "${USERS[@]}"; do
   tlsca="$TN/organizations/fabric-ca/org${org}/ca-cert.pem"
   export FABRIC_CA_CLIENT_HOME="$orgdir"
   echo "-- $user ($role, Org${org}MSP)"
-  fabric-ca-client register --caname "ca-org${org}" --id.name "$user" --id.secret "${user}pw" --id.type client \
-    --id.attrs "role=${role}:ecert,pid=${user}:ecert" --tls.certfiles "$tlsca" 2>/dev/null \
-    || echo "   (already registered)"
+  if ! out=$(fabric-ca-client register --caname "ca-org${org}" --id.name "$user" --id.secret "${user}pw" --id.type client \
+      --id.attrs "role=${role}:ecert,pid=${user}:ecert" --tls.certfiles "$tlsca" 2>&1); then
+    if grep -qi "already registered" <<<"$out"; then
+      echo "   (already registered)"
+    else
+      echo "$out" >&2; exit 1
+    fi
+  fi
   msp="$orgdir/users/${user}@org${org}.example.com/msp"
   rm -rf "$msp"
   fabric-ca-client enroll -u "https://${user}:${user}pw@localhost:${port}" --caname "ca-org${org}" \
-    -M "$msp" --tls.certfiles "$tlsca" >/dev/null 2>&1
+    -M "$msp" --tls.certfiles "$tlsca" >/dev/null
   mkdir -p "$OUT/$user"
   cp "$msp/signcerts/cert.pem" "$OUT/$user/cert.pem"
   cp "$msp"/keystore/*_sk "$OUT/$user/key.pem"

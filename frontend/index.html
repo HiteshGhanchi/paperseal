@@ -377,7 +377,9 @@
                     <h3 x-text="trace.method === 'INCONCLUSIVE' ? 'Inconclusive' : `Leaked from ${trace.matchedCentreId}`"></h3>
                     <p>
                       <span class="badge" x-text="trace.method"></span>
-                      <span class="badge s-OPEN" x-show="trace.verifiedOnChain">&#10003; verified against on-chain commitment</span>
+                      <span class="badge s-OPEN" x-show="trace.verifiedOnChain">&#10003; exact fingerprint found on-chain</span>
+                      <span class="badge s-SEALED" x-show="trace.method === 'BEST_MATCH'" x-text="`statistical match · lead ${(trace.marginBp / 100).toFixed(1)}% over next centre`"></span>
+                      <span class="badge s-OPEN" x-show="trace.seedConsistent">&#10003; scored variant = committed variant</span>
                       <small class="muted" x-text="`${trace.observedCount} question(s) observed · trace ${trace.traceId} · tx ${short(trace.traceTx)}`"></small>
                     </p>
                     <div class="bars">

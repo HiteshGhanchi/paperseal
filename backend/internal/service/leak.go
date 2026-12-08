@@ -27,7 +27,9 @@ type TraceResult struct {
 	ScoreBP         int              `json:"scoreBp"`
 	Ranking         []variant.Ranked `json:"ranking"`
 	FingerprintHash string           `json:"fingerprintHash"`
-	VerifiedOnChain bool             `json:"verifiedOnChain"`
+	VerifiedOnChain bool             `json:"verifiedOnChain"` // EXACT only: leaked copy's fingerprint is on-chain
+	SeedConsistent  bool             `json:"seedConsistent"`  // BEST_MATCH: scored variant equals the committed one
+	MarginBP        int              `json:"marginBp"`        // BEST_MATCH: lead over the runner-up
 	ObservedCount   int              `json:"observedCount"`
 	CustodyLog      *core.CustodyLog `json:"custodyLog,omitempty"`
 	TraceTx         string           `json:"traceTx"`
@@ -88,6 +90,11 @@ func (s *Service) TraceLeak(ctx context.Context, u *store.User, examID string, r
 		if conclusive {
 			best := ranking[0]
 			res.Method, res.MatchedCentreID, res.ScoreBP = core.MethodBestMatch, best.CentreID, best.ScoreBP
+			if len(ranking) > 1 {
+				res.MarginBP = best.ScoreBP - ranking[1].ScoreBP
+			} else {
+				res.MarginBP = best.ScoreBP
+			}
 			res.FingerprintHash = variant.FingerprintHash(cands[best.CentreID])
 			vcs, err := s.Ledger.GetVariantCommitments(ctx, c, examID)
 			if err != nil {
@@ -95,8 +102,11 @@ func (s *Service) TraceLeak(ctx context.Context, u *store.User, examID string, r
 			}
 			for _, vc := range vcs {
 				if vc.CentreID == best.CentreID && vc.FingerprintHash == res.FingerprintHash {
-					res.VerifiedOnChain = true
+					res.SeedConsistent = true
 				}
+			}
+			if !res.SeedConsistent {
+				return nil, fail(http.StatusInternalServerError, "INTEGRITY", "stored seed for %s does not match its on-chain commitment", best.CentreID)
 			}
 		}
 	}

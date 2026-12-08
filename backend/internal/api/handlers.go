@@ -121,7 +121,7 @@ func (s *Server) handover(c *fiber.Ctx) error {
 		return badRequest("invalid JSON body")
 	}
 	in.ExamID, in.CentreID = c.Params("id"), c.Params("centre")
-	ev, err := s.Svc.Ledger.Handover(c.Context(), service.Caller(user(c)), in)
+	ev, err := s.Svc.Handover(c.Context(), user(c), in)
 	if err != nil {
 		return err
 	}

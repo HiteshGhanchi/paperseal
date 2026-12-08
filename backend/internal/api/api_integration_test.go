@@ -159,7 +159,8 @@ func TestFullStory(t *testing.T) {
 		}
 		h.do("courier1", "POST", "/api/exams/"+exam+"/custody/"+c+"/handover", map[string]string{"to": c, "location": "Centre", "sealNo": seal}, 200, nil)
 	}
-	h.do("courier1", "POST", "/api/exams/"+exam+"/custody/centre1/handover", map[string]string{"to": "centre2", "location": "x", "sealNo": "y"}, 403, nil)
+	h.do("courier1", "POST", "/api/exams/"+exam+"/custody/centre1/handover", map[string]string{"to": "courier1", "location": "x", "sealNo": "y"}, 403, nil)
+	h.do("board1", "POST", "/api/exams/"+exam+"/custody/centre2/handover", map[string]string{"to": "centre_2_typo", "location": "x", "sealNo": "y"}, 400, nil)
 	var log1 struct {
 		Events []struct{ SealMismatch bool }
 	}
@@ -193,7 +194,7 @@ func TestFullStory(t *testing.T) {
 	part := v.Variant
 	part.Questions = part.Questions[2:5]
 	h.do("investigator1", "POST", "/api/exams/"+exam+"/leak-trace", map[string]any{"leakedVariant": part}, 200, &tr)
-	if tr.Method != "BEST_MATCH" || tr.MatchedCentreID != "centre2" || !tr.VerifiedOnChain {
+	if tr.Method != "BEST_MATCH" || tr.MatchedCentreID != "centre2" || tr.VerifiedOnChain || !tr.SeedConsistent || tr.MarginBP < 1000 {
 		t.Fatalf("%+v", tr)
 	}
 	h.do("board1", "POST", "/api/exams/"+exam+"/leak-trace", map[string]any{"leakedVariant": part}, 403, nil)
@@ -222,8 +223,16 @@ func TestTamperedCiphertextDetected(t *testing.T) {
 	h.do("board1", "POST", "/api/dev/clock", map[string]int{"advanceSeconds": 3700}, 200, nil)
 	h.do("custodian1", "POST", "/api/exams/"+exam+"/release", map[string]string{"password": seed.DemoPassword}, 200, nil)
 	h.do("custodian2", "POST", "/api/exams/"+exam+"/release", map[string]string{"password": seed.DemoPassword}, 200, nil)
-	k := "exams/" + exam + "/variants/centre1.psl"
-	b, _ := h.blob.Get(context.Background(), k)
+	var k string
+	for _, key := range h.blob.Keys() {
+		if strings.HasPrefix(key, "exams/"+exam+"/") && strings.HasSuffix(key, "/variants/centre1.psl") {
+			k = key
+		}
+	}
+	b, err := h.blob.Get(context.Background(), k)
+	if err != nil {
+		t.Fatalf("variant blob %q: %v", k, err)
+	}
 	b[len(b)-1] ^= 0xff
 	h.blob.Put(context.Background(), k, b)
 	var e struct{ Error struct{ Code string } }
@@ -231,4 +240,48 @@ func TestTamperedCiphertextDetected(t *testing.T) {
 	if e.Error.Code != "INTEGRITY" {
 		t.Fatalf("%+v", e)
 	}
+}
+
+func TestIsolationAndUploadClaim(t *testing.T) {
+	h := setup(t)
+	exam := "EXAM-IT-3"
+	h.do("board1", "POST", "/api/exams", map[string]any{"examId": exam, "title": "T", "startTime": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+		"k": 2, "custodians": []string{"custodian1", "custodian2"}, "centres": []string{"centre1"}}, 201, nil)
+	// Non-participants cannot read the exam.
+	h.do("centre2", "GET", "/api/exams/"+exam, nil, 403, nil)
+	h.do("custodian3", "GET", "/api/exams/"+exam, nil, 403, nil)
+	var list []map[string]any
+	h.do("custodian3", "GET", "/api/exams", nil, 200, &list)
+	if len(list) != 0 {
+		t.Fatalf("custodian3 sees %d exams", len(list))
+	}
+	// Too-small papers are rejected.
+	tiny := paper.Paper{Title: "tiny", Questions: []paper.Question{
+		{ID: "Q1", Text: "a", Options: []paper.Option{{ID: "A", Text: "x"}, {ID: "B", Text: "y"}}},
+		{ID: "Q2", Text: "b", Options: []paper.Option{{ID: "A", Text: "x"}, {ID: "B", Text: "y"}}}}}
+	h.do("board1", "POST", "/api/exams/"+exam+"/paper", tiny, 400, nil)
+	// Two concurrent uploads: exactly one wins, and the winner stays decryptable.
+	ch := make(chan int, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			b, _ := json.Marshal(loadPaper(t))
+			req := httptest.NewRequest("POST", "/api/exams/"+exam+"/paper", bytes.NewReader(b))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+h.tokens["board1"])
+			resp, err := h.app.Test(req, 30000)
+			if err != nil {
+				ch <- 0
+				return
+			}
+			ch <- resp.StatusCode
+		}()
+	}
+	a, b := <-ch, <-ch
+	if !((a == 200 && b == 409) || (a == 409 && b == 200)) {
+		t.Fatalf("concurrent uploads returned %d and %d", a, b)
+	}
+	h.do("board1", "POST", "/api/dev/clock", map[string]int{"advanceSeconds": 3700}, 200, nil)
+	h.do("custodian1", "POST", "/api/exams/"+exam+"/release", map[string]string{"password": seed.DemoPassword}, 200, nil)
+	h.do("custodian2", "POST", "/api/exams/"+exam+"/release", map[string]string{"password": seed.DemoPassword}, 200, nil)
+	h.do("centre1", "GET", "/api/exams/"+exam+"/variant", nil, 200, nil)
 }

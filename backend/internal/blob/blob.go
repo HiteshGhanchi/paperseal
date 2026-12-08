@@ -48,6 +48,17 @@ func (s *Mem) Get(_ context.Context, k string) ([]byte, error) {
 	return append([]byte(nil), d...), nil
 }
 
+// Keys lists stored object keys (for tests).
+func (s *Mem) Keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.m))
+	for k := range s.m {
+		out = append(out, k)
+	}
+	return out
+}
+
 func (s *Mem) Delete(_ context.Context, k string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -39,9 +40,12 @@ func Caller(u *store.User) ledger.Caller {
 	return ledger.Caller{UserID: u.ID, Role: u.Role, MSPID: u.MSPID}
 }
 
-func objMaster(examID string) string { return "exams/" + examID + "/master.psl" }
-func objVariant(examID, centreID string) string {
-	return "exams/" + examID + "/variants/" + centreID + ".psl"
+// Object keys include a per-upload id so concurrent uploads never collide.
+func objMaster(examID, uploadID string) string {
+	return "exams/" + examID + "/" + uploadID + "/master.psl"
+}
+func objVariant(examID, uploadID, centreID string) string {
+	return "exams/" + examID + "/" + uploadID + "/variants/" + centreID + ".psl"
 }
 func seedAAD(examID, centreID string) []byte {
 	return []byte("paperseal/seed/v1|" + examID + "|" + centreID)
@@ -83,36 +87,62 @@ func contains(xs []string, v string) bool {
 	return false
 }
 
-// CreateExam creates an exam on the ledger and mirrors it in Postgres.
+// CreateExam creates an exam: off-chain row first, then the ledger, so a
+// ledger rejection can be cleanly undone and a DB failure never orphans an
+// on-chain exam.
 func (s *Service) CreateExam(ctx context.Context, u *store.User, in core.CreateExamInput) (*core.Exam, error) {
+	in.CustodianMSPs = make([]string, 0, len(in.Custodians))
 	for _, id := range in.Custodians {
-		if err := s.requireRole(ctx, id, core.RoleCustodian); err != nil {
+		cu, err := s.userWithRole(ctx, id, core.RoleCustodian)
+		if err != nil {
+			return nil, err
+		}
+		in.CustodianMSPs = append(in.CustodianMSPs, cu.MSPID)
+	}
+	for _, id := range in.Centres {
+		if _, err := s.userWithRole(ctx, id, core.RoleCentre); err != nil {
 			return nil, err
 		}
 	}
-	for _, id := range in.Centres {
-		if err := s.requireRole(ctx, id, core.RoleCentre); err != nil {
-			return nil, err
+	st, err := parseRFC3339(in.StartTime)
+	if err != nil {
+		return nil, fail(http.StatusBadRequest, "INVALID", "startTime must be RFC3339")
+	}
+	if err := s.DB.InsertExam(ctx, store.ExamRow{ID: in.ExamID, Title: in.Title, StartTime: st, K: in.K, N: len(in.Custodians),
+		CreatedBy: u.ID}); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil, fail(http.StatusConflict, "CONFLICT", "exam %s already exists", in.ExamID)
 		}
+		return nil, err
 	}
 	e, txID, err := s.Ledger.CreateExam(ctx, Caller(u), in)
 	if err != nil {
+		if ledger.ParseError(err) != nil {
+			_ = s.DB.DeleteExam(context.Background(), in.ExamID)
+		}
 		return nil, err
 	}
-	st, _ := parseRFC3339(e.StartTime)
-	if err := s.DB.InsertExam(ctx, store.ExamRow{ID: e.ExamID, Title: e.Title, StartTime: st, K: e.K, N: e.N,
-		CreatedBy: u.ID, CreateTx: txID}); err != nil {
-		return nil, err
-	}
+	_ = s.DB.SetCreateTx(ctx, e.ExamID, txID)
 	return e, nil
 }
 
-func (s *Service) requireRole(ctx context.Context, id, role string) error {
+func (s *Service) userWithRole(ctx context.Context, id, role string) (*store.User, error) {
 	u, err := s.DB.GetUser(ctx, id)
 	if err != nil || u.Role != role {
-		return fail(http.StatusBadRequest, "INVALID", "%s is not a registered %s", id, role)
+		return nil, fail(http.StatusBadRequest, "INVALID", "%s is not a registered %s", id, role)
 	}
-	return nil
+	return u, nil
+}
+
+// Handover validates the recipient off-chain (a mistyped id would strand the
+// packet forever, since nobody could sign the next handover) and submits it.
+func (s *Service) Handover(ctx context.Context, u *store.User, in core.HandoverInput) (*core.CustodyEvent, error) {
+	to, err := s.DB.GetUser(ctx, in.To)
+	ok := err == nil && (to.Role == core.RoleCourier || to.Role == core.RoleBoard || (to.Role == core.RoleCentre && to.ID == in.CentreID))
+	if !ok {
+		return nil, fail(http.StatusBadRequest, "INVALID", "%s cannot receive this packet: hand over to a courier, the board, or centre %s itself", in.To, in.CentreID)
+	}
+	return s.Ledger.Handover(ctx, Caller(u), in)
 }
 
 // ExamDetail is the combined on/off-chain view of an exam.

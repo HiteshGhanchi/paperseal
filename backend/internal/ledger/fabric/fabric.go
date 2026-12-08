@@ -153,7 +153,7 @@ func withDetails(err error) error {
 }
 
 // call evaluates or submits a transaction and decodes the JSON result.
-func call[T any](l *Ledger, c ledger.Caller, submit bool, fn string, transient map[string][]byte, args ...string) (T, string, error) {
+func call[T any](ctx context.Context, l *Ledger, c ledger.Caller, submit bool, fn string, transient map[string][]byte, args ...string) (T, string, error) {
 	var zero T
 	cc, err := l.contract(c.UserID)
 	if err != nil {
@@ -162,7 +162,7 @@ func call[T any](l *Ledger, c ledger.Caller, submit bool, fn string, transient m
 	var out []byte
 	var txID string
 	if !submit {
-		out, err = cc.EvaluateTransaction(fn, args...)
+		out, err = cc.EvaluateWithContext(ctx, fn, client.WithArguments(args...))
 		if err != nil {
 			return zero, "", withDetails(err)
 		}
@@ -176,15 +176,15 @@ func call[T any](l *Ledger, c ledger.Caller, submit bool, fn string, transient m
 			if err != nil {
 				return zero, "", err
 			}
-			tx, err := prop.Endorse()
+			tx, err := prop.EndorseWithContext(ctx)
 			if err != nil {
 				return zero, "", withDetails(err)
 			}
-			commit, err := tx.Submit()
+			commit, err := tx.SubmitWithContext(ctx)
 			if err != nil {
 				return zero, "", withDetails(err)
 			}
-			st, err := commit.Status()
+			st, err := commit.StatusWithContext(ctx)
 			if err != nil {
 				return zero, "", withDetails(err)
 			}
@@ -210,70 +210,70 @@ func call[T any](l *Ledger, c ledger.Caller, submit bool, fn string, transient m
 
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
-func (l *Ledger) CreateExam(_ context.Context, c ledger.Caller, in core.CreateExamInput) (*core.Exam, string, error) {
-	return call[*core.Exam](l, c, true, core.FnCreateExam, nil, mustJSON(in))
+func (l *Ledger) CreateExam(ctx context.Context, c ledger.Caller, in core.CreateExamInput) (*core.Exam, string, error) {
+	return call[*core.Exam](ctx, l, c, true, core.FnCreateExam, nil, mustJSON(in))
 }
 
-func (l *Ledger) SealExam(_ context.Context, c ledger.Caller, in core.SealExamInput) (*core.Exam, string, error) {
-	return call[*core.Exam](l, c, true, core.FnSealExam, nil, mustJSON(in))
+func (l *Ledger) SealExam(ctx context.Context, c ledger.Caller, in core.SealExamInput) (*core.Exam, string, error) {
+	return call[*core.Exam](ctx, l, c, true, core.FnSealExam, nil, mustJSON(in))
 }
 
-func (l *Ledger) ReleaseShare(_ context.Context, c ledger.Caller, examID, custodianID, share, salt string) (*core.ReleaseResult, error) {
-	v, _, err := call[*core.ReleaseResult](l, c, true, core.FnReleaseShare,
+func (l *Ledger) ReleaseShare(ctx context.Context, c ledger.Caller, examID, custodianID, share, salt string) (*core.ReleaseResult, error) {
+	v, _, err := call[*core.ReleaseResult](ctx, l, c, true, core.FnReleaseShare,
 		map[string][]byte{"share": []byte(share), "salt": []byte(salt)}, examID, custodianID)
 	return v, err
 }
 
-func (l *Ledger) Handover(_ context.Context, c ledger.Caller, in core.HandoverInput) (*core.CustodyEvent, error) {
-	v, _, err := call[*core.CustodyEvent](l, c, true, core.FnHandover, nil, mustJSON(in))
+func (l *Ledger) Handover(ctx context.Context, c ledger.Caller, in core.HandoverInput) (*core.CustodyEvent, error) {
+	v, _, err := call[*core.CustodyEvent](ctx, l, c, true, core.FnHandover, nil, mustJSON(in))
 	return v, err
 }
 
-func (l *Ledger) LogPaperAccess(_ context.Context, c ledger.Caller, examID string) (*core.AccessRecord, error) {
-	v, _, err := call[*core.AccessRecord](l, c, true, core.FnLogPaperAccess, nil, examID)
+func (l *Ledger) LogPaperAccess(ctx context.Context, c ledger.Caller, examID string) (*core.AccessRecord, error) {
+	v, _, err := call[*core.AccessRecord](ctx, l, c, true, core.FnLogPaperAccess, nil, examID)
 	return v, err
 }
 
-func (l *Ledger) RecordLeakTrace(_ context.Context, c ledger.Caller, in core.LeakTraceInput) (*core.LeakTrace, error) {
-	v, _, err := call[*core.LeakTrace](l, c, true, core.FnRecordLeakTrace, nil, mustJSON(in))
+func (l *Ledger) RecordLeakTrace(ctx context.Context, c ledger.Caller, in core.LeakTraceInput) (*core.LeakTrace, error) {
+	v, _, err := call[*core.LeakTrace](ctx, l, c, true, core.FnRecordLeakTrace, nil, mustJSON(in))
 	return v, err
 }
 
-func eval[T any](l *Ledger, c ledger.Caller, fn string, args ...string) (T, error) {
-	v, _, err := call[T](l, c, false, fn, nil, args...)
+func eval[T any](ctx context.Context, l *Ledger, c ledger.Caller, fn string, args ...string) (T, error) {
+	v, _, err := call[T](ctx, l, c, false, fn, nil, args...)
 	return v, err
 }
 
-func (l *Ledger) GetExam(_ context.Context, c ledger.Caller, id string) (*core.Exam, error) {
-	return eval[*core.Exam](l, c, core.FnGetExam, id)
+func (l *Ledger) GetExam(ctx context.Context, c ledger.Caller, id string) (*core.Exam, error) {
+	return eval[*core.Exam](ctx, l, c, core.FnGetExam, id)
 }
-func (l *Ledger) ListExams(_ context.Context, c ledger.Caller) ([]core.Exam, error) {
-	return eval[[]core.Exam](l, c, core.FnListExams)
+func (l *Ledger) ListExams(ctx context.Context, c ledger.Caller) ([]core.Exam, error) {
+	return eval[[]core.Exam](ctx, l, c, core.FnListExams)
 }
-func (l *Ledger) GetShareCommitments(_ context.Context, c ledger.Caller, id string) ([]core.ShareCommitment, error) {
-	return eval[[]core.ShareCommitment](l, c, core.FnGetShareCommitments, id)
+func (l *Ledger) GetShareCommitments(ctx context.Context, c ledger.Caller, id string) ([]core.ShareCommitment, error) {
+	return eval[[]core.ShareCommitment](ctx, l, c, core.FnGetShareCommitments, id)
 }
-func (l *Ledger) GetReleasedShares(_ context.Context, c ledger.Caller, id string) ([]core.ShareRelease, error) {
-	return eval[[]core.ShareRelease](l, c, core.FnGetReleasedShares, id)
+func (l *Ledger) GetReleasedShares(ctx context.Context, c ledger.Caller, id string) ([]core.ShareRelease, error) {
+	return eval[[]core.ShareRelease](ctx, l, c, core.FnGetReleasedShares, id)
 }
-func (l *Ledger) GetVariantCommitments(_ context.Context, c ledger.Caller, id string) ([]core.VariantCommitment, error) {
-	return eval[[]core.VariantCommitment](l, c, core.FnGetVariantCommitments, id)
+func (l *Ledger) GetVariantCommitments(ctx context.Context, c ledger.Caller, id string) ([]core.VariantCommitment, error) {
+	return eval[[]core.VariantCommitment](ctx, l, c, core.FnGetVariantCommitments, id)
 }
-func (l *Ledger) FindVariantByFingerprint(_ context.Context, c ledger.Caller, id, fp string) (*core.VariantCommitment, error) {
-	return eval[*core.VariantCommitment](l, c, core.FnFindVariantByFingerprint, id, fp)
+func (l *Ledger) FindVariantByFingerprint(ctx context.Context, c ledger.Caller, id, fp string) (*core.VariantCommitment, error) {
+	return eval[*core.VariantCommitment](ctx, l, c, core.FnFindVariantByFingerprint, id, fp)
 }
-func (l *Ledger) GetCustodyLog(_ context.Context, c ledger.Caller, id, centre string) (*core.CustodyLog, error) {
-	return eval[*core.CustodyLog](l, c, core.FnGetCustodyLog, id, centre)
+func (l *Ledger) GetCustodyLog(ctx context.Context, c ledger.Caller, id, centre string) (*core.CustodyLog, error) {
+	return eval[*core.CustodyLog](ctx, l, c, core.FnGetCustodyLog, id, centre)
 }
-func (l *Ledger) GetReleaseAttempts(_ context.Context, c ledger.Caller, id string) ([]core.ReleaseAttempt, error) {
-	return eval[[]core.ReleaseAttempt](l, c, core.FnGetReleaseAttempts, id)
+func (l *Ledger) GetReleaseAttempts(ctx context.Context, c ledger.Caller, id string) ([]core.ReleaseAttempt, error) {
+	return eval[[]core.ReleaseAttempt](ctx, l, c, core.FnGetReleaseAttempts, id)
 }
-func (l *Ledger) GetAuditTrail(_ context.Context, c ledger.Caller, id string) ([]core.AuditEvent, error) {
-	return eval[[]core.AuditEvent](l, c, core.FnGetAuditTrail, id)
+func (l *Ledger) GetAuditTrail(ctx context.Context, c ledger.Caller, id string) ([]core.AuditEvent, error) {
+	return eval[[]core.AuditEvent](ctx, l, c, core.FnGetAuditTrail, id)
 }
-func (l *Ledger) GetLeakTraces(_ context.Context, c ledger.Caller, id string) ([]core.LeakTrace, error) {
-	return eval[[]core.LeakTrace](l, c, core.FnGetLeakTraces, id)
+func (l *Ledger) GetLeakTraces(ctx context.Context, c ledger.Caller, id string) ([]core.LeakTrace, error) {
+	return eval[[]core.LeakTrace](ctx, l, c, core.FnGetLeakTraces, id)
 }
-func (l *Ledger) GetExamHistory(_ context.Context, c ledger.Caller, id string) ([]core.HistoryEntry, error) {
-	return eval[[]core.HistoryEntry](l, c, core.FnGetExamHistory, id)
+func (l *Ledger) GetExamHistory(ctx context.Context, c ledger.Caller, id string) ([]core.HistoryEntry, error) {
+	return eval[[]core.HistoryEntry](ctx, l, c, core.FnGetExamHistory, id)
 }
