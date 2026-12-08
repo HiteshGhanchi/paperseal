@@ -66,11 +66,13 @@ class Browser:
             raise RuntimeError(r["exceptionDetails"].get("exception", {}).get("description", r))
         return r.get("result", {}).get("value")
 
-    def shot(self, path, clip_selector=None, full=False):
+    def shot(self, path, clip_selector=None, full=False, max_h=None, pad=0):
         params = {"format": "png", "captureBeyondViewport": full}
         if clip_selector:
             rect = self.js(f"""(() => {{ const r = document.querySelector({json.dumps(clip_selector)}).getBoundingClientRect();
-                return {{x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height}}; }})()""")
+                return {{x: r.x + scrollX - {pad}, y: r.y + scrollY - {pad}, width: r.width + 2 * {pad}, height: r.height + 2 * {pad}}}; }})()""")
+            if max_h:
+                rect["height"] = min(rect["height"], max_h)
             params["clip"] = {**rect, "scale": 1}
             params["captureBeyondViewport"] = True
         data = self.send("Page.captureScreenshot", **params)["data"]

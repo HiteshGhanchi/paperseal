@@ -96,6 +96,19 @@
   <li><b>Business rules that do not depend on Fabric.</b> The rules live in a package with no Fabric imports. The same code runs as Fabric chaincode and in a development ledger, and is tested in both.</li>
 </ul>
 <p>The same design applies to other time-sensitive confidential documents, such as sealed tenders, budget papers and court judgments.</p>
+
+<h2>1.5 Scope of the prototype</h2>
+<table class="compact">
+  <tr><th style="width:50%">In scope</th><th>Out of scope</th></tr>
+  <tr><td>Two-organisation Fabric network with Fabric CA identities and role attributes.</td><td>A production network with more organisations, HSM-held keys and monitoring.</td></tr>
+  <tr><td>Exam creation, encryption, k-of-n key splitting and sealing in one transaction.</td><td>Setting the question paper itself, or printing and physical packaging.</td></tr>
+  <tr><td>Signed chain of custody with seal numbers for every centre’s packet.</td><td>Physical verification of seals, GPS tracking or CCTV.</td></tr>
+  <tr><td>Time-locked release, decryption at the centre and access logging.</td><td>Offline centres; every centre is assumed to reach the backend at exam time.</td></tr>
+  <tr><td>Leak tracing from a full or partial copy typed in as JSON.</td><td>Reading a leaked photo by OCR; the investigator enters the questions.</td></tr>
+</table>
+
+<h2>1.6 Organisation of the report</h2>
+<p>Chapter 2 lists the requirements and the actors. Chapter 3 covers the technologies used and Chapter 4 the architecture and the Fabric network. Chapters 5 and 6 describe the chaincode and the cryptography, and Chapter 7 the backend. Chapter 8 walks through each workflow end to end. Chapter 9 reports the tests and their results, Chapter 10 analyses security and the known limitations, and Chapter 11 shows the running application. Chapter 12 concludes. The appendices summarise the API, map the source code and give the commands to reproduce the results.</p>
 </section>
 
 <!-- ================= 2 REQUIREMENTS ================= -->
@@ -137,6 +150,16 @@
   <tr><td>INVESTIGATOR<br><code>investigator1</code></td><td>Org2MSP</td><td>Trace leaked copies; read attempts, custody, audit trail.</td><td>A best-match trace is never recorded as verified on-chain.</td></tr>
 </table></div>
 <p>The application role decides navigation in the dashboard. The authority for every ledger decision is the role attribute inside the user’s Fabric certificate, issued by the organisation’s Fabric CA; a role stored in PostgreSQL cannot override it.</p>
+
+<h2>2.4 Assumptions and constraints</h2>
+<ul>
+  <li>At least k of the n custodians are honest and keep their passwords private; fewer than k colluding custodians learn nothing about the key.</li>
+  <li>The two organisations do not both collude: the endorsement policy needs a signature from each, so neither can change the rules alone.</li>
+  <li>Peer clocks are kept close to real time (for example by NTP); the chaincode allows at most five minutes of skew between the transaction time and the peer clock.</li>
+  <li>The backend that encrypts the paper is trusted at upload time; Section 10.3 records this as limitation L1.</li>
+  <li>Every exam has between 2 and 16 custodians and between 1 and 50 centres, and its start time is in the future when it is created.</li>
+  <li>The question paper is supplied as structured JSON (questions with options), so that it can be shuffled per centre and fingerprinted.</li>
+</ul>
 </section>
 
 <!-- ================= 3 TECHNOLOGY ================= -->
@@ -188,9 +211,9 @@
   <line x1="200" y1="168" x2="100" y2="214" stroke="#6d7c8c" marker-end="url(#ar)"/>
   <line x1="320" y1="168" x2="320" y2="214" stroke="#6d7c8c" marker-end="url(#ar)"/>
   <line x1="440" y1="168" x2="540" y2="214" stroke="#6d7c8c" marker-end="url(#ar)"/>
-  <text x="96" y="192" font-size="8">accounts, sealed shares,</text><text x="96" y="202" font-size="8">encrypted seeds</text>
+  <text x="30" y="186" font-size="8">accounts, sealed shares,</text><text x="30" y="196" font-size="8">encrypted seeds</text>
   <text x="326" y="196" font-size="8">PSL1 ciphertext</text>
-  <text x="496" y="192" font-size="8">submit / evaluate</text><text x="496" y="202" font-size="8">as the signed-in user</text>
+  <text x="508" y="186" font-size="8">submit / evaluate</text><text x="508" y="196" font-size="8">as the signed-in user</text>
   <rect x="10" y="216" width="190" height="60" rx="10" fill="#fdf3e1" stroke="#e0b665"/>
   <text x="105" y="236" text-anchor="middle" font-weight="bold" fill="#17324d">PostgreSQL 16</text>
   <text x="105" y="251" text-anchor="middle" font-size="8.3">users, exams, papers, sealed_shares,</text>
@@ -221,7 +244,7 @@
 </figure>
 
 <h2>4.2 Network topology</h2>
-<p>The network is based on the Fabric test-network sample: two application organisations, each with one peer and a Fabric CA, and an ordering organisation with one Raft orderer. Org1 represents the examination authority side (board, a vault custodian, courier and centres); Org2 represents independent parties (the testing agency, an observer and the cyber-cell investigator). The custodians are split across organisations: Org1, the board’s organisation, holds one of the three shares, so it cannot open a 2-of-3 paper on its own. In this demo Org2 holds two shares; a deployment in which no organisation may reach k alone would add a third custodian organisation or raise k.</p>
+<p>The network is based on the Fabric test-network sample: two application organisations, each with one peer and a Fabric CA, and an ordering organisation with one Raft orderer. Org1 represents the examination authority side (board, a vault custodian, courier and centres); Org2 represents independent parties (the testing agency, an observer and the cyber-cell investigator). The custodians are split across organisations: Org1, the board’s organisation, holds one of the three shares, so it cannot open a 2-of-3 paper on its own. In this demo Org2 holds two shares, so a deployment in which no single organisation may reach k would add a third custodian organisation or raise the threshold.</p>
 <figure>
 <svg viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="9" fill="#253342">
   <rect x="150" y="10" width="340" height="40" rx="9" fill="#fdf3e1" stroke="#e0b665"/>
@@ -258,7 +281,9 @@
 
 <h2>4.3 Channel, endorsement and identities</h2>
 <p>There is one channel, <code>mychannel</code>, and one chaincode, <code>paperseal</code> (Go, version 1.0, sequence 1), approved by both organisations. The explicit <code>AND</code> policy means a transaction is valid only if both peers execute the chaincode and produce identical read and write sets. Every rejection message in the chaincode is deterministic, for example the clock-skew detail never includes the measured skew, so honest peers never disagree on the write set.</p>
-<p>Users are registered with <code>fabric-ca-client register --id.attrs 'role=custodian:ecert,pid=custodian2:ecert'</code> and enrolled, which places both attributes in the certificate. Each enrolled certificate and key is copied to <code>network/identities/&lt;user&gt;/</code> for the backend’s gateway connections.</p>
+<p>Users are registered with the Fabric CA client and then enrolled, which places both attributes in the certificate. For example, the second custodian is registered as follows (CA name, secret and TLS flags omitted):</p>
+<pre class="code">fabric-ca-client register --id.name custodian2 --id.attrs 'role=custodian:ecert,pid=custodian2:ecert'</pre>
+<p>Each enrolled certificate and key is copied to <code>network/identities/&lt;user&gt;/</code> for the backend’s gateway connections.</p>
 
 <h2>4.4 On-chain and off-chain data boundary</h2>
 <table>
@@ -272,6 +297,43 @@
 
 <h2>4.5 A Fabric-independent core</h2>
 <p>All business rules are in <code>chaincode/core</code>, which has no Fabric imports. It reaches the ledger through a small <code>Stub</code> interface (get and put state, composite keys, range queries, history, transaction ID and time, peer time, caller identity, events). Two implementations run the same code: the Fabric contract wraps the transaction context, and the development ledger uses an in-memory store with Fabric-like semantics, persisted to PostgreSQL with commit-on-success. A test confirms that both build identical composite keys. This made it possible to test every rule without a network and then run the same rules on Fabric.</p>
+
+<h2>4.6 Transaction flow of one share release</h2>
+<p>Figure 3 follows a single “Release my share” click through the system. The backend checks the sealed share against the ledger before using it, and the share reaches the peers only as transient data. The two peers simulate the transaction independently, and the orderer only orders it. Each peer validates the endorsements again before writing the block, so a transaction that one peer did not endorse is never committed.</p>
+<figure>
+<svg viewBox="0 0 640 330" xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="8.6" fill="#253342">
+  <defs><marker id="sq" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4f5f70"/></marker></defs>
+  <g font-weight="bold" fill="#17324d" text-anchor="middle" font-size="9">
+    <rect x="12" y="6" width="96" height="30" rx="6" fill="#eaf2fb" stroke="#8fb3d9"/><text x="60" y="25">Custodian browser</text>
+    <rect x="138" y="6" width="96" height="30" rx="6" fill="#e8f5ef" stroke="#86c2a2"/><text x="186" y="25">Go backend</text>
+    <rect x="264" y="6" width="96" height="30" rx="6" fill="#fdf3e1" stroke="#e0b665"/><text x="312" y="25">peer0.org1</text>
+    <rect x="390" y="6" width="96" height="30" rx="6" fill="#efeafb" stroke="#a996d8"/><text x="438" y="25">peer0.org2</text>
+    <rect x="516" y="6" width="110" height="30" rx="6" fill="#f3f5f8" stroke="#9fb0c0"/><text x="571" y="25">Orderer (Raft)</text>
+  </g>
+  <g stroke="#9fb0c0" stroke-dasharray="3 3"><line x1="60" y1="36" x2="60" y2="322"/><line x1="186" y1="36" x2="186" y2="322"/><line x1="312" y1="36" x2="312" y2="322"/><line x1="438" y1="36" x2="438" y2="322"/><line x1="571" y1="36" x2="571" y2="322"/></g>
+  <g stroke="#4f5f70" fill="none" marker-end="url(#sq)">
+    <line x1="60" y1="58" x2="182" y2="58"/>
+    <path d="M186,82 h24 v14 h-20"/>
+    <line x1="186" y1="122" x2="308" y2="122"/><line x1="186" y1="130" x2="434" y2="130"/>
+    <line x1="312" y1="160" x2="190" y2="160"/><line x1="438" y1="168" x2="190" y2="168"/>
+    <line x1="186" y1="198" x2="567" y2="198"/>
+    <line x1="571" y1="228" x2="316" y2="228"/><line x1="571" y1="236" x2="442" y2="236"/>
+    <line x1="312" y1="272" x2="190" y2="272"/>
+    <line x1="186" y1="304" x2="64" y2="304"/>
+  </g>
+  <g font-size="8.2" style="paint-order:stroke" stroke="#fff" stroke-width="3" stroke-linejoin="round">
+    <text x="66" y="53">1. POST /release + password</text>
+    <text x="216" y="86">2. unwrap key, open sealed box,</text><text x="216" y="96">check sha256 against ledger</text>
+    <text x="192" y="117">3. propose ReleaseShare (share + salt as transient data)</text>
+    <text x="196" y="155">4. endorse: same checks,</text><text x="318" y="155">same read/write set</text>
+    <text x="192" y="193">5. submit both endorsements to the orderer</text>
+    <text x="330" y="223">6. ordered block delivered to both peers</text>
+    <text x="196" y="258">7. validate both signatures,</text><text x="196" y="267">MVCC check, commit block</text>
+    <text x="70" y="299">8. outcome (ACCEPTED / REJECTED_*)</text>
+  </g>
+</svg>
+<figcaption>Figure 3. Sequence of one share release through Fabric Gateway, the two endorsing peers and the orderer.</figcaption>
+</figure>
 </section>
 <!--PART2-->
 </body>

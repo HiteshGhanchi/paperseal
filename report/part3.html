@@ -33,6 +33,22 @@
   <tr><td>Three-question photo traced</td><td>Best match</td><td><code>BEST_MATCH</code>, correct centre at 100%, next centre 25%, lead 75 points</td></tr>
   <tr><td>Admin identity without attributes queries an exam</td><td>Refused</td><td><code>PSERR|FORBIDDEN|identity has no role/pid attributes</code></td></tr>
 </table></div>
+
+<h2>9.4 Requirement coverage</h2>
+<p>Every functional requirement from Section 2.1 is exercised by at least one automated test and by the end-to-end scenario on Fabric.</p>
+<table class="compact">
+  <tr><th class="col-id">ID</th><th style="width:30%">Requirement</th><th>Automated tests (all passing)</th></tr>
+  <tr><td>FR-01</td><td>Authenticate users</td><td><code>TestFullStory</code>; end-to-end: nine demo users log in</td></tr>
+  <tr><td>FR-02</td><td>Create an exam</td><td><code>TestCreateExamValidation</code>, <code>TestCreateExamDuplicate</code></td></tr>
+  <tr><td>FR-03</td><td>Encrypt and seal</td><td><code>TestAEADRoundTripAndTamper</code>, <code>TestShamirAllSubsets</code>, <code>TestSealedBoxAndWrap</code>, <code>TestSealExamValidation</code>, <code>TestSealTwiceRejected</code></td></tr>
+  <tr><td>FR-04</td><td>Unique copy per centre</td><td><code>TestGenerateDeterministicAndValid</code>, <code>TestGoldenVector</code>, <code>TestUniformity</code></td></tr>
+  <tr><td>FR-05</td><td>Chain of custody</td><td><code>TestHandoverChain</code>; end-to-end: seal mismatch flagged</td></tr>
+  <tr><td>FR-06</td><td>Release after start with k shares</td><td><code>TestReleaseOpensAtThresholdAndRejectsDuplicate</code>, <code>TestReleaseClockSkew</code>, <code>TestForwardDatedReleaseStillTimelocked</code></td></tr>
+  <tr><td>FR-07</td><td>Record every attempt</td><td><code>TestReleaseOutcomes</code>, <code>TestReleaseTimelockIsLoggedAndHidesNothing</code>, <code>TestReleaseNonMemberIsLoggedUnauthorized</code></td></tr>
+  <tr><td>FR-08</td><td>Open only its own copy</td><td><code>TestPaperAccessRequiresOpen</code>, <code>TestVariantVisibility</code>, <code>TestTamperedCiphertextDetected</code></td></tr>
+  <tr><td>FR-09</td><td>Trace a leaked copy</td><td><code>TestLeakTrace</code>, <code>TestApplyAndExact</code>, <code>TestPartialMatchAccuracy</code>, <code>TestWeakObservationInconclusive</code></td></tr>
+  <tr><td>FR-10</td><td>Audit trail and history</td><td><code>TestAuditTrailAndHistory</code>; end-to-end: audit trail readable</td></tr>
+</table>
 </section>
 
 <!-- ================= 10 SECURITY ================= -->
@@ -79,51 +95,38 @@
   <tr><td>L9–L11</td><td>Master object unchecked; client-supplied custody timestamps; unsalted fingerprints enumerable near the 10<sup>6</sup> floor.</td><td>Documented; see the threat model in the repository.</td></tr>
 </table>
 <div class="callout note"><div class="head">DEVELOPMENT MODE</div><p>The development ledger is stored in PostgreSQL and is not tamper-evident, and demo credentials are public with the repository. Both exist for teaching and testing only. The ledger guarantees described in this report apply to Fabric mode.</p></div>
+
+<h2>10.4 Comparison with the conventional process</h2>
+<table class="compact">
+  <tr><th style="width:22%">Concern</th><th style="width:39%">Conventional process</th><th>PaperSeal</th></tr>
+  <tr><td>Who can read the paper early</td><td>Anyone who holds the printed copy or the file: press, treasury, courier, superintendent.</td><td>Nobody: the key exists only as k-of-n shares, and the chaincode refuses shares before the start time.</td></tr>
+  <tr><td>Evidence of an early attempt</td><td>Usually none unless the leak is discovered later.</td><td>Every attempt, refused or accepted, is a committed ledger record.</td></tr>
+  <tr><td>Chain of custody</td><td>Paper registers that can be edited or back-dated.</td><td>Signed handovers in ledger order; seal mismatches flagged.</td></tr>
+  <tr><td>Finding the source of a leak</td><td>Investigation over weeks or months.</td><td>Ordering matched to a centre in seconds against fingerprints fixed before the exam.</td></tr>
+  <tr><td>Trust model</td><td>One authority is trusted completely.</td><td>Two organisations must both endorse every change.</td></tr>
+</table>
 </section>
 
 <!-- ================= 11 IMAGES ================= -->
 <section class="chapter">
 <h1>11. Application images</h1>
-<div class="shot"><div class="cap">Figure 10 - Sign-in page with the demo participants grouped by role</div><img src="assets/shots/01-signin.jpg" alt=""></div>
-<div class="shot"><div class="cap">Figure 11 - Board creates an exam: custodians, threshold, centres and start time</div><img src="assets/shots/02-board-create.jpg" alt=""></div>
-
-<div class="shot"><div class="cap">Figure 12 - Board seals the paper; key shares shown as answer-sheet bubbles with the time-lock countdown</div>
-  <img src="assets/shots/03-board-sealed.jpg" alt=""><div class="sub">12(a) Exam sealed, 0 of 2 needed shares released, opens in 7 minutes</div>
-  <img src="assets/shots/04-board-commitments.jpg" alt=""><div class="sub">12(b) Commitments recorded on the ledger: key commitment, share commitments, centre fingerprints and ciphertext hashes</div>
-</div>
-
-<div class="shot"><div class="cap">Figure 13 - Chain of custody with a seal-number mismatch flagged on delivery</div><img src="assets/shots/05-custody.jpg" alt=""></div>
-
-<div class="shot"><div class="cap">Figure 14 - Custodian tries to release before the start time</div>
-  <img src="assets/shots/07-release-dialog.jpg" alt=""><div class="sub">14(a) Password dialog that unlocks the sealed share</div>
-  <img src="assets/shots/06-custodian-early.jpg" alt=""><div class="sub">14(b) The smart contract refuses: “Refused: too early”, and the attempt is recorded</div>
-</div>
-
-<div class="shot"><div class="cap">Figure 15 - Centre view while the paper is still locked</div><img src="assets/shots/08-centre-locked.jpg" alt=""></div>
-
-<div class="shot"><div class="cap">Figure 16 - Release attempts and audit trail as seen by the board</div>
-  <img src="assets/shots/09-release-attempts.jpg" alt=""><div class="sub">16(a) Release attempts: one too early, two accepted, one duplicate</div>
-  <img src="assets/shots/10-audit.jpg" alt=""><div class="sub">16(b) Audit trail: one entry per ledger transaction, the seal mismatch in red</div>
-</div>
-
-<div class="shot"><div class="cap">Figure 17 - Exam opened after the start time</div>
-  <img src="assets/shots/11-board-open.jpg" alt=""><div class="sub">17(a) Board view: all share bubbles filled, time-lock lifted</div>
-  <img src="assets/shots/12-centre-paper.jpg" alt=""><div class="sub">17(b) Centre 2 opens its own shuffled copy after three integrity checks</div>
-</div>
-
-<div class="shot"><div class="cap">Figure 18 - Investigator traces leaked copies to their centre</div>
-  <img src="assets/shots/13-trace-partial.jpg" alt=""><div class="sub">18(a) A photo of three questions: best match, Centre 2 ahead by a wide margin</div>
-  <img src="assets/shots/14-trace-exact.jpg" alt=""><div class="sub">18(b) A complete leaked copy: exact fingerprint match verified on the ledger</div>
-</div>
-
-<div class="shot phone"><div class="cap">Figure 19 - Responsive layout: centre view on a phone in dark mode</div><img src="assets/shots/15-mobile-dark.jpg" alt=""></div>
-
-<div class="shot"><div class="cap">Figure 20 - Hyperledger Fabric network containers and the committed PaperSeal chaincode</div>
+<p>The screenshots below were taken from the running dashboard with the backend in Fabric mode, so every state shown was read from or written to the two-organisation network. They follow one exam through its life: creation, sealing, custody, an early release attempt, opening and leak tracing.</p>
+<div class="shot"><div class="cap">Figure 11 - Sign-in page with the demo participants grouped by role</div><img src="assets/shots/01-signin.jpg" alt=""></div>
+<div class="shot"><div class="cap">Figure 12 - Board creates an exam: custodians, threshold, centres and start time</div><img src="assets/shots/02-board-create.jpg" alt=""></div>
+<div class="row"><div class="shot"><div class="cap">Figure 13 - Exam sealed: 0 of 2 needed shares, opens in 7 minutes</div><img src="assets/shots/03-board-sealed.jpg" alt=""></div><div class="shot"><div class="cap">Figure 14 - Commitments recorded on the ledger at sealing</div><img src="assets/shots/04-board-commitments.jpg" alt=""></div></div>
+<div class="row"><div class="shot"><div class="cap">Figure 15 - Chain of custody: seal mismatch flagged on delivery</div><img src="assets/shots/05-custody.jpg" alt=""></div><div class="shot"><div class="cap">Figure 16 - Centre view while the paper is still locked</div><img src="assets/shots/08-centre-locked.jpg" alt=""></div></div>
+<div class="shot"><div class="cap">Figure 17 - Custodian enters the password that unlocks the sealed share</div><img src="assets/shots/07-release-dialog.jpg" alt=""></div>
+<div class="row"><div class="shot"><div class="cap">Figure 18 - Chaincode refuses the share: “Refused: too early”</div><img src="assets/shots/06-custodian-early.jpg" alt=""></div><div class="shot"><div class="cap">Figure 19 - Release attempts: one too early, two accepted, one duplicate</div><img src="assets/shots/09-release-attempts.jpg" alt=""></div></div>
+<div class="row"><div class="shot"><div class="cap">Figure 20 - Board view after the start time: all bubbles filled, time-lock lifted</div><img src="assets/shots/11-board-open.jpg" alt=""></div><div class="shot"><div class="cap">Figure 21 - Centre 2 opens its own shuffled copy after three integrity checks</div><img src="assets/shots/12-centre-paper.jpg" alt=""></div></div>
+<div class="row"><div class="shot"><div class="cap">Figure 22 - Audit trail: one entry per ledger transaction</div><img src="assets/shots/10-audit.jpg" alt=""></div><div class="shot phone"><div class="cap">Figure 23 - Phone layout in dark mode</div><img src="assets/shots/15-mobile-dark.jpg" alt=""></div></div>
+<div class="shot wide"><div class="cap">Figure 24 - A photo of three questions traced: best match, Centre 2 ahead by 62.5 points</div><img src="assets/shots/13-trace-partial.jpg" alt=""></div>
+<div class="shot wide"><div class="cap">Figure 25 - A complete leaked copy traced: exact fingerprint match verified on the ledger</div><img src="assets/shots/14-trace-exact.jpg" alt=""></div>
+<div class="shot"><div class="cap">Figure 26 - Hyperledger Fabric network containers</div>
 <pre class="term"><!--INCLUDE term/docker-ps.txt--></pre>
-<div class="sub">20(a) Orderer, both peers, the three Fabric CAs, one chaincode container per peer, PostgreSQL and MinIO</div>
+<div class="sub">Orderer, both peers, the three Fabric CAs, one chaincode container per peer, PostgreSQL and MinIO</div></div>
+<div class="shot"><div class="cap">Figure 27 - Committed chaincode queried with the peer CLI</div>
 <pre class="term"><!--INCLUDE term/peer.txt--></pre>
-<div class="sub">20(b) Chaincode approved by both organisations; an admin without role attributes is refused, while board1’s certificate can read the exam record</div>
-</div>
+<div class="sub">Approved by both organisations; an admin without role attributes is refused, while board1’s certificate can read the exam record</div></div>
 </section>
 
 <!-- ================= 12 CONCLUSION ================= -->

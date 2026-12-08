@@ -33,6 +33,9 @@ def term(path):
     return "\n".join(out)
 
 
+FULL_VIEW = {"01", "02", "07", "15"}  # full-window shots; the rest are panel crops
+
+
 def jpegs():
     shots = os.path.join(ROOT, "assets", "shots")
     for name in sorted(os.listdir(shots)):
@@ -40,7 +43,8 @@ def jpegs():
             src = os.path.join(shots, name)
             dst = src[:-4] + ".jpg"
             if not os.path.exists(dst) or os.path.getmtime(dst) < os.path.getmtime(src):
-                subprocess.run(["convert", src, "-resize", "2000x2000>", "-quality", "86", dst], check=True)
+                border = [] if name[:2] in FULL_VIEW else ["-bordercolor", "white", "-border", "28"]
+                subprocess.run(["convert", src, *border, "-resize", "2000x2000>", "-quality", "86", dst], check=True)
 
 
 def main():

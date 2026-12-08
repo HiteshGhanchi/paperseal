@@ -54,7 +54,7 @@
   <div class="yes"><span>yes</span></div><div></div><div></div>
   <div class="ok">ACCEPTED: write RELEASE, count + 1, status OPEN when count = k</div><div></div><div></div>
 </div>
-<figcaption>Figure 3. ReleaseShare policy checks, in the order the chaincode evaluates them.</figcaption>
+<figcaption>Figure 4. ReleaseShare policy checks, in the order the chaincode evaluates them.</figcaption>
 </figure>
 <p>The order is deliberate:</p>
 <ul>
@@ -91,7 +91,7 @@
   <path d="M590,36 C 610,6 540,6 556,34" fill="none" stroke="#6d7c8c" marker-end="url(#ar2)"/><text x="572" y="12" text-anchor="middle" font-size="7.4">later releases counted</text>
   <text x="380" y="100" text-anchor="middle" font-size="7.8" fill="#627282">Handover allowed in SEALED and OPEN; LogPaperAccess only in OPEN; RecordLeakTrace after CREATED</text>
 </svg>
-<figcaption>Figure 4. Exam status transitions enforced by the chaincode.</figcaption>
+<figcaption>Figure 5. Exam status transitions enforced by the chaincode.</figcaption>
 </figure>
 
 <h2>5.6 Validation, events and errors</h2>
@@ -126,7 +126,7 @@
   <line x1="85" y1="190" x2="85" y2="212" stroke="#6d7c8c" marker-end="url(#ar3)"/>
   <rect x="10" y="212" width="150" height="34" rx="8" fill="#e8f5ef" stroke="#86c2a2"/><text x="85" y="226" text-anchor="middle" font-weight="bold">fingerprint hash</text><text x="85" y="239" text-anchor="middle" font-size="7.6">on-chain + FPIDX index</text>
 </svg>
-<figcaption>Figure 5. Key hierarchy: what is derived from the paper key and the per-centre seeds, and what reaches the ledger.</figcaption>
+<figcaption>Figure 6. Key hierarchy: what is derived from the paper key and the per-centre seeds, and what reaches the ledger.</figcaption>
 </figure>
 
 <h2>6.1 Envelope encryption</h2>
@@ -150,6 +150,18 @@
   <tr><td>Variant ordering</td><td>HMAC-SHA256 stream, Fisher–Yates</td><td>Fingerprint hash and index</td></tr>
   <tr><td>Login and sessions</td><td>bcrypt (cost 10), HS256 JWT</td><td>None</td></tr>
 </table>
+
+<h2>6.7 Worked example: 2-of-3 sharing of one key byte</h2>
+<p>The key is shared one byte at a time, so the arithmetic for a single byte is the whole algorithm. In GF(2<sup>8</sup>) addition is XOR (⊕) and multiplication (·) is polynomial multiplication reduced by 0x11B. Take the key byte s = 0x53 and k = 2. One random coefficient is drawn, here a = 0xCA, which gives f(x) = 0x53 ⊕ 0xCA·x. Each custodian receives one point of this line:</p>
+<table class="compact" style="width:80%;margin-left:auto;margin-right:auto">
+  <tr><th>Custodian</th><th>x</th><th>0xCA · x</th><th>Share f(x) = 0x53 ⊕ 0xCA·x</th></tr>
+  <tr><td>Exam Board Vault (Org1)</td><td>1</td><td><code>0xCA</code></td><td><code>0x99</code></td></tr>
+  <tr><td>Testing Agency (Org2)</td><td>2</td><td><code>0x8F</code></td><td><code>0xDC</code></td></tr>
+  <tr><td>Independent Observer (Org2)</td><td>3</td><td><code>0x45</code></td><td><code>0x16</code></td></tr>
+</table>
+<p>Any one share is a single point on a line, and every possible key byte fits through it, so one custodian learns nothing. With the shares from custodians 1 and 3, Lagrange interpolation at x = 0 gives the weights L<sub>1</sub> = 3 / (1 ⊕ 3) = 0x8C and L<sub>3</sub> = 1 / (1 ⊕ 3) = 0x8D, and</p>
+<p style="text-align:center"><code>f(0) = 0x99·0x8C ⊕ 0x16·0x8D = 0x53</code></p>
+<p>which is the original byte. The real key repeats this for all 32 bytes, with fresh random coefficients for each byte. The unit test <code>TestShamirAllSubsets</code> checks that every k-subset of shares rebuilds the key, and <code>TestGFInverse</code> checks the field inverse used for the weights.</p>
 </section>
 
 <!-- ================= 7 BACKEND ================= -->
@@ -196,7 +208,7 @@
   <div class="step c-green"><b>6. SealExam on Fabric (one transaction)</b>paper hash, key commitment, share commitments, fingerprints, index, custody records; status SEALED</div><div class="arrow"></div>
   <div class="step c-blue"><b>7. Finish</b>record the seal transaction; zero K and the shares in memory; on a definite rejection remove the claim and objects</div>
 </div>
-<figcaption>Figure 6. Upload and sealing: encryption, per-centre variants, key splitting and a single sealing transaction.</figcaption>
+<figcaption>Figure 7. Upload and sealing: encryption, per-centre variants, key splitting and a single sealing transaction.</figcaption>
 </figure>
 
 <h2>8.2 Chain of custody</h2>
@@ -212,7 +224,7 @@
   <div class="step c-green"><b>5. Both peers run the policy checks</b>identity and MSP, clock skew, status, time-lock on both clocks, duplicate, commitment</div><div class="arrow"></div>
   <div class="step c-blue"><b>6. Outcome committed</b>ATTEMPT + AUDIT always; RELEASE on acceptance; exam OPEN at the k-th share</div>
 </div>
-<figcaption>Figure 7. Share release: the backend proves the stored share is genuine, and the chaincode decides.</figcaption>
+<figcaption>Figure 8. Share release: the backend proves the stored share is genuine, and the chaincode decides.</figcaption>
 </figure>
 
 <h2>8.4 Opening the paper at a centre</h2>
@@ -225,7 +237,7 @@
   <div class="step c-purple"><b>5. Decrypt</b>AES-256-GCM with associated data variant:&lt;centre&gt;</div><div class="arrow"></div>
   <div class="step c-green"><b>6. LogPaperAccess on Fabric</b>access record and audit event, then the paper is shown</div>
 </div>
-<figcaption>Figure 8. Centre decryption: every step is checked against a value fixed on the ledger at sealing.</figcaption>
+<figcaption>Figure 9. Centre decryption: every step is checked against a value fixed on the ledger at sealing.</figcaption>
 </figure>
 
 <h2>8.5 Tracing a leak</h2>
@@ -245,7 +257,21 @@
   <div class="step c-green"><b>Top ≥ 60% and lead ≥ 10 points?</b>yes → BEST_MATCH (fingerprint must equal commitment); no → INCONCLUSIVE</div><div class="arrow"></div>
   <div class="step c-blue"><b>RecordLeakTrace on Fabric</b>plus the matched centre’s custody log and a leak report row</div>
 </div>
-<figcaption>Figure 9. Leak attribution: exact fingerprint lookup first, statistical best match second.</figcaption>
+<figcaption>Figure 10. Leak attribution: exact fingerprint lookup first, statistical best match second.</figcaption>
 </figure>
+
+<h2>8.6 Who may act at each stage</h2>
+<p>The chaincode checks both the caller’s role attribute and the exam status before every write. Table 8.1 summarises the rule for each workflow step and the records it leaves on the ledger.</p>
+<table class="compact">
+  <tr><th style="width:18%">Step</th><th style="width:22%">Exam status needed</th><th style="width:30%">Who may act</th><th>Ledger records written</th></tr>
+  <tr><td>Create exam</td><td>None (new ID, start in the future)</td><td>Board (Org1MSP)</td><td><code>EXAM</code>, <code>AUDIT</code></td></tr>
+  <tr><td>Upload and seal</td><td>CREATED, before the start time</td><td>The board that created the exam</td><td><code>SHARE</code>, <code>VARIANT</code>, <code>FPIDX</code>, <code>CUSTODY</code>, <code>AUDIT</code></td></tr>
+  <tr><td>Hand over packet</td><td>SEALED or OPEN</td><td>The current holder: board, courier or centre</td><td><code>HANDOVER</code>, <code>CUSTODY</code>, <code>AUDIT</code></td></tr>
+  <tr><td>Release share</td><td>SEALED or OPEN, after the start time</td><td>A custodian named on the exam, from its recorded MSP</td><td><code>ATTEMPT</code>, <code>AUDIT</code>; <code>RELEASE</code> when accepted</td></tr>
+  <tr><td>Open paper</td><td>OPEN</td><td>A centre named on the exam, for its own copy</td><td><code>ACCESS</code>, <code>AUDIT</code></td></tr>
+  <tr><td>Trace leak</td><td>Any status after CREATED</td><td>Investigator (Org2MSP)</td><td><code>LEAK</code>, <code>AUDIT</code></td></tr>
+  <tr><td>Read attempts and audit</td><td>Any</td><td>Board and investigator</td><td>None (query only)</td></tr>
+</table>
+<p class="small" style="text-align:center;color:#627282"><i>Table 8.1. Status and role checks enforced by the chaincode for each step.</i></p>
 </section>
 <!--PART3-->
