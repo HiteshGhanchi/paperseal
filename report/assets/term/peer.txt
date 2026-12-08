@@ -1,0 +1,44 @@
+$ peer lifecycle chaincode querycommitted -C mychannel -n paperseal
+Committed chaincode definition for chaincode 'paperseal' on channel 'mychannel':
+Version: 1.0, Sequence: 1, Endorsement Plugin: escc, Validation Plugin: vscc, Approvals: [Org1MSP: true, Org2MSP: true]
+
+$ peer channel getinfo -c mychannel
+Blockchain info: {"height":39,"currentBlockHash":"69v3g7FCiYfjGabi7dwXCldmpSnaJy6FF2kKfOuBwBQ=","previousBlockHash":"mOdbA0UnFmNY5sXYaOlM6PDq3EqSZ+RWmmlKs8/sjZ8="}
+
+$ peer chaincode query -C mychannel -n paperseal -c '{"function":"GetExam","Args":["EXAM-MXEUDA5B"]}'
+Error: endorsement failure during query. response: status:500 message:"PSERR|FORBIDDEN|identity has no role/pid attributes" 
+
+# same query signed by board1 (certificate attributes role=board, pid=board1)
+$ peer chaincode query -C mychannel -n paperseal -c '{"function":"GetExam","Args":["EXAM-MXEUDA5B"]}' | jq
+{
+    "docType": "exam",
+    "examId": "EXAM-MXEUDA5B",
+    "title": "Chemistry Paper II",
+    "startTime": "2026-12-08T15:19:00Z",
+    "k": 2,
+    "n": 3,
+    "custodians": [
+        "custodian1",
+        "custodian2",
+        "custodian3"
+    ],
+    "custodianMsps": [
+        "Org1MSP",
+        "Org2MSP",
+        "Org2MSP"
+    ],
+    "centres": [
+        "centre1",
+        "centre2",
+        "centre3"
+    ],
+    "status": "OPEN",
+    "paperHash": "d49d3d3ec6ad1d7d50552aed1710100e0b158c80b28b6e08218324828fb2f062",
+    "keyCommitment": "e06e0342b6757dd602307dd0a8949c7d491122bdb8a1fb1611dc5b3c3c10acb5",
+    "releasedCount": 3,
+    "createdBy": "board1",
+    "createdByMsp": "Org1MSP",
+    "createdAt": "2026-12-08T15:16:10.155835439Z",
+    "sealedAt": "2026-12-08T15:16:36.796335158Z",
+    "openedAt": "2026-12-08T15:19:10.672459021Z"
+}

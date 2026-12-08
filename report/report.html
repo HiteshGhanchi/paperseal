@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PaperSeal Project Report</title>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<!-- ================= COVER ================= -->
+<div class="cover">
+  <img src="assets/spit-logo.jpeg" alt="Sardar Patel Institute of Technology logo">
+  <p class="inst">Bhartiya Vidya Bhavan’s<br>Sardar Patel Institute of Technology, Mumbai-400058</p>
+  <p class="inst">Department of Computer Science and Engineering<br>Blockchain Technology</p>
+  <p class="title">PAPERSEAL</p>
+  <p class="subtitle">Leak-Proof and Traceable Examination Paper Distribution using Threshold Time-Locked Release and Per-Centre Variant Fingerprinting on Hyperledger Fabric</p>
+  <div class="bar"></div>
+  <p class="kind">PROJECT REPORT</p>
+  <p class="label">Submitted by</p>
+  <p class="names">Hitesh Ghanchi, 2023800024<br>Varun Jhaveri, 2023800042</p>
+  <p class="label">Faculty In-Charge</p>
+  <p class="faculty">Dr. Dayanand Ambawade</p>
+  <p class="dept">Department of Computer Science and Engineering<br>Sardar Patel Institute of Technology, Mumbai</p>
+  <p class="year">[2026-27 / Semester 7]</p>
+</div>
+
+<!-- ================= CONTENTS ================= -->
+<div class="contents">
+  <h1>Contents</h1>
+  <ul>
+    <li>Abstract</li>
+    <li>1. Introduction</li>
+    <li>2. Requirements, scope and actors</li>
+    <li>3. Technology background</li>
+    <li>4. System architecture and Fabric network</li>
+    <li>5. Chaincode design</li>
+    <li>6. Cryptographic design</li>
+    <li>7. Backend and data architecture</li>
+    <li>8. End-to-end workflows</li>
+    <li>9. Testing and results</li>
+    <li>10. Security and privacy analysis</li>
+    <li>11. Application images</li>
+    <li>12. Conclusion and future work</li>
+    <li>References</li>
+    <li>Appendix A - Backend API summary</li>
+    <li>Appendix B - Source-code map</li>
+    <li>Appendix C - Reproducible startup and shutdown</li>
+  </ul>
+</div>
+
+<!-- ================= ABSTRACT ================= -->
+<section class="chapter">
+<h1>Abstract</h1>
+<p>PaperSeal is a prototype that protects examination question papers from the time they are set until the exam starts, and makes a leaked copy traceable to the centre it came from. It combines a Hyperledger Fabric smart contract written in Go, a Go/Fiber backend, PostgreSQL, MinIO object storage and a web dashboard. The question paper never goes on the blockchain. It is encrypted off-chain, and the ledger holds only hashes, commitments and signed events.</p>
+<p>The paper is encrypted with AES-256-GCM under a fresh 256-bit key. That key is split with Shamir’s secret sharing into <i>n</i> shares, and each share is sealed to one independent custodian with an X25519 sealed box. Any <i>k</i> shares rebuild the key; fewer reveal nothing about it. The chaincode enforces a time-lock: it accepts a share only when both the transaction time and the endorsing peer’s own clock have passed the exam start time. The endorsement policy requires both organisations’ peers to agree, so one organisation cannot open the paper early. Every release attempt, including refused ones, is written to the ledger permanently.</p>
+<p>To make leaks traceable, every exam centre receives its own copy of the paper, with question order and option order shuffled from a secret per-centre seed. The SHA-256 fingerprint of each centre’s ordering is committed on the ledger before the exam. A complete leaked copy is matched exactly through an on-chain fingerprint index. A partial copy, such as a photo of three questions, is scored against every centre’s ordering, and the best match is checked against the fingerprint committed at sealing. The matched centre’s chain of custody, made of signed handovers with seal numbers, then shows who held the packet and when.</p>
+<p>The system runs on a two-organisation Fabric 2.5 network with Fabric CA identities whose X.509 certificates carry the user’s role. The same business rules also run in an in-process development ledger for quick demonstrations. The prototype is verified by 43 automated tests and a 30-step end-to-end scenario run against the live Fabric network.</p>
+<p><b>Keywords</b>: Hyperledger Fabric, examination security, Shamir secret sharing, time-locked release, threshold cryptography, leak attribution, fingerprinting, AES-256-GCM, chain of custody, chaincode.</p>
+</section>
+
+<!-- ================= 1 INTRODUCTION ================= -->
+<section class="chapter">
+<h1>1. Introduction</h1>
+<h2>1.1 Background</h2>
+<p>Question-paper leaks are a recurring problem in India. In 2024, irregularities in NEET-UG, an exam with about 24 lakh registered candidates, reached the Supreme Court, and the June 2024 UGC-NET was cancelled a day after it was held over integrity concerns [1]. State recruitment and board exams have been cancelled repeatedly for the same reason. Every incident means re-examinations, wasted public money and lost trust.</p>
+<p>Today’s process depends on trusting every person in a long physical chain: the paper setter, the printing press, the courier, the treasury and the centre superintendent. It has two structural weaknesses. First, one insider with access can open the paper early. Second, once a paper leaks there is usually no reliable evidence of where it came from, so investigations take months and accountability is rare.</p>
+<p>Hyperledger Fabric is a permissioned distributed ledger. Its members are known organisations identified through Membership Service Providers (MSPs) and X.509 certificates, its business rules run as chaincode, and a transaction is valid only if the peers named in an endorsement policy agree on its result [2]. That fits a process spread across several organisations that do not fully trust each other: an examination board, a testing agency, independent observers, couriers and exam centres.</p>
+
+<h2>1.2 Problem statement</h2>
+<p>The project addresses the distribution of a confidential examination paper across organisations, so that:</p>
+<ul>
+  <li>no single person, including the examination board, can read the paper before the start time;</li>
+  <li>an attempt to open it early is refused and leaves permanent evidence;</li>
+  <li>every hand-over of the sealed packet is recorded and cannot be back-dated or quietly edited;</li>
+  <li>if the paper leaks, the leaked copy can be matched to the centre it came from, using evidence fixed before the exam.</li>
+</ul>
+
+<h2>1.3 Objectives</h2>
+<ul>
+  <li>Design a two-organisation permissioned Fabric network for the board, custodians, courier, centres and investigators.</li>
+  <li>Implement Go chaincode for exam creation, sealing, chain of custody, time-locked share release, access logging and leak tracing.</li>
+  <li>Bind every chaincode decision to the caller’s certificate: its organisation (MSP) and its <code>role</code> and <code>pid</code> attributes.</li>
+  <li>Encrypt the paper off-chain and split its key with a <i>k</i>-of-<i>n</i> threshold, so that the key never rests with one party.</li>
+  <li>Generate a unique, verifiable variant of the paper for every centre, and commit its fingerprint on-chain before the exam.</li>
+  <li>Trace a full or partial leaked copy to its centre, and record the result on the ledger.</li>
+  <li>Integrate the ledger with a Go/Fiber backend, PostgreSQL and MinIO, and provide a role-based web dashboard.</li>
+  <li>Verify the system with unit, integration and end-to-end tests on the live Fabric network.</li>
+</ul>
+
+<h2>1.4 Project contribution</h2>
+<p>To our knowledge, no existing exam-security system combines threshold time-locked release with on-chain forensic traceability of leaks. PaperSeal contributes:</p>
+<ul>
+  <li><b>A time-lock that needs two clocks.</b> A share is accepted only when the client’s transaction time and the endorsing peer’s own clock are both past the start time, and both organisations must endorse. A forward-dated transaction gains nothing.</li>
+  <li><b>Evidence of failed attempts.</b> Early, unauthorised, duplicate and malformed releases are committed as records rather than returned as errors, so attempts by insiders cannot disappear. Before the start time the share is not even sent to the peers.</li>
+  <li><b>Pre-committed leak fingerprints.</b> Each centre’s ordering is fixed on the ledger before the exam, so attributing a leak does not depend on anyone’s word after the fact. An exact match is verified inside the chaincode itself.</li>
+  <li><b>Business rules that do not depend on Fabric.</b> The rules live in a package with no Fabric imports. The same code runs as Fabric chaincode and in a development ledger, and is tested in both.</li>
+</ul>
+<p>The same design applies to other time-sensitive confidential documents, such as sealed tenders, budget papers and court judgments.</p>
+</section>
+
+<!-- ================= 2 REQUIREMENTS ================= -->
+<section class="chapter">
+<h1>2. Requirements, scope and actors</h1>
+<h2>2.1 Functional requirements</h2>
+<table>
+  <tr><th class="col-id">ID</th><th style="width:38%">Requirement</th><th>Implementation</th></tr>
+  <tr><td>FR-01</td><td>Authenticate application users.</td><td>bcrypt password hashes; HS256 JWT with an 8-hour lifetime; a dummy hash keeps login timing equal for unknown users.</td></tr>
+  <tr><td>FR-02</td><td>Create an exam with its custodians, threshold, centres and start time.</td><td><code>CreateExam</code> (board only): start time in the future, 2 ≤ k ≤ n ≤ 16 custodians, 1–50 centres, each custodian bound to its organisation.</td></tr>
+  <tr><td>FR-03</td><td>Encrypt and seal the paper so no single party holds the key.</td><td>AES-256-GCM under a random key K; Shamir k-of-n split; each share sealed to a custodian’s X25519 key; <code>SealExam</code> commits everything in one transaction.</td></tr>
+  <tr><td>FR-04</td><td>Give every centre a unique, traceable copy.</td><td>HMAC-SHA256 stream and Fisher–Yates shuffle from a per-centre seed; fingerprint hash and fingerprint index stored on-chain.</td></tr>
+  <tr><td>FR-05</td><td>Record the chain of custody of each sealed packet.</td><td><code>Handover</code>: only the current holder can sign; sequence numbers; a changed seal number is flagged.</td></tr>
+  <tr><td>FR-06</td><td>Release the key only after the start time and only with k shares.</td><td><code>ReleaseShare</code>: time-lock on transaction time and peer clock; status becomes <code>OPEN</code> at k accepted shares.</td></tr>
+  <tr><td>FR-07</td><td>Record every release attempt, accepted or refused.</td><td><code>ATTEMPT</code> and <code>AUDIT</code> records for every outcome that reaches the policy checks.</td></tr>
+  <tr><td>FR-08</td><td>Let each centre open only its own copy, after opening.</td><td>Key rebuilt from released shares and checked against the key commitment; ciphertext hash checked; <code>LogPaperAccess</code> records the access.</td></tr>
+  <tr><td>FR-09</td><td>Trace a leaked copy to its centre.</td><td>Exact match through the on-chain index; best match from partial copies with score and margin thresholds; <code>RecordLeakTrace</code>.</td></tr>
+  <tr><td>FR-10</td><td>Provide an audit trail and record history.</td><td><code>GetAuditTrail</code> (one entry per transaction) and <code>GetExamHistory</code> (Fabric key history).</td></tr>
+</table>
+
+<h2>2.2 Non-functional requirements</h2>
+<ul>
+  <li>The paper plaintext and the key K must never be stored, on-chain or off-chain.</li>
+  <li>Release and access decisions must be made by chaincode endorsed by both organisations, not by the backend alone.</li>
+  <li>A refused attempt must be recorded, never silently dropped.</li>
+  <li>Changes to off-chain data (ciphertext, sealed shares, seeds) must be detected using on-chain hashes.</li>
+  <li>Uploads must be safe under retries, concurrent requests and unknown ledger outcomes.</li>
+  <li>Errors must not reveal internal details such as SQL, gRPC addresses or stack traces.</li>
+  <li>The prototype must be runnable locally with documented scripts, in both a quick development mode and a full Fabric mode.</li>
+</ul>
+
+<div class="keep"><h2>2.3 Actors and roles</h2>
+<table>
+  <tr><th style="width:15%">Application role</th><th style="width:16%">Fabric organisation</th><th>Permitted capabilities in the prototype</th><th style="width:30%">Important restriction</th></tr>
+  <tr><td>BOARD<br><code>board1</code></td><td>Org1MSP</td><td>Create exams; upload and seal the paper; hand over packets; read attempts, audit trail and history.</td><td>Cannot open the paper alone; holds no key share. Only the creator can seal.</td></tr>
+  <tr><td>CUSTODIAN<br><code>custodian1–3</code></td><td>Org1MSP (1), Org2MSP (2, 3)</td><td>Hold one sealed key share; release it with their password.</td><td>Accepted only after the start time and only from the organisation recorded for that custodian.</td></tr>
+  <tr><td>COURIER<br><code>courier1</code></td><td>Org1MSP</td><td>Carry sealed packets; sign handovers with seal numbers.</td><td>Can hand over only a packet it currently holds.</td></tr>
+  <tr><td>CENTRE<br><code>centre1–3</code></td><td>Org1MSP</td><td>Receive its packet; open its own copy after the exam opens.</td><td>Sees only exams it belongs to, and only its own copy; every opening is logged.</td></tr>
+  <tr><td>INVESTIGATOR<br><code>investigator1</code></td><td>Org2MSP</td><td>Trace leaked copies; read attempts, custody, audit trail.</td><td>A best-match trace is never recorded as verified on-chain.</td></tr>
+</table></div>
+<p>The application role decides navigation in the dashboard. The authority for every ledger decision is the role attribute inside the user’s Fabric certificate, issued by the organisation’s Fabric CA; a role stored in PostgreSQL cannot override it.</p>
+</section>
+
+<!-- ================= 3 TECHNOLOGY ================= -->
+<section class="chapter">
+<h1>3. Technology background</h1>
+<h2>3.1 Hyperledger Fabric</h2>
+<p>Hyperledger Fabric is a permissioned blockchain platform. Organisations join through MSPs, peers keep copies of the ledger, and chaincode runs on the peers. A transaction is first simulated by endorsing peers, which sign its read and write sets; the client sends the endorsed transaction to the ordering service, which orders it into a block; each peer then validates the endorsements against the endorsement policy and commits the block [2]. PaperSeal uses the policy <code>AND('Org1MSP.peer','Org2MSP.peer')</code>, so both organisations must agree on every result [3].</p>
+<h2>3.2 Fabric CA and X.509 attributes</h2>
+<p>Each organisation runs a Fabric CA. PaperSeal users are registered with two attributes, <code>role</code> and <code>pid</code>, marked for inclusion in the enrolment certificate. The chaincode reads them through the client identity library and checks that the role is allowed for the caller’s MSP [4]. Identities without these attributes, including organisation admins, are refused.</p>
+<h2>3.3 Go, Fiber and Fabric Gateway</h2>
+<p>The backend is written in Go and serves a JSON API with the Fiber framework. It submits transactions with the Fabric Gateway client: the gateway peer collects endorsements, submits to the orderer and reports the commit status [5]. Each demo user has their own gateway connection, signed with their own enrolment key, so the chaincode sees the real user rather than a shared service account.</p>
+<h2>3.4 PostgreSQL and MinIO</h2>
+<p>PostgreSQL stores application accounts, password hashes, sealed shares, encrypted variant seeds, object keys and leak reports. MinIO, an S3-compatible object store, holds the encrypted paper objects. Neither is trusted for integrity: the ledger holds the hashes that detect any change.</p>
+<h2>3.5 Cryptographic primitives</h2>
+<p>AES-256-GCM provides authenticated encryption of the paper and its variants [6]. SHA-256 is used for commitments, fingerprints and ciphertext hashes [7]. Shamir’s secret sharing over GF(2<sup>8</sup>) splits the key [8]. Shares are delivered in NaCl anonymous sealed boxes based on X25519 [9]. Each custodian’s private key is protected by Argon2id key derivation from their password [10]. Variant orderings use an HMAC-SHA256 counter-mode stream with rejection sampling and the Fisher–Yates shuffle [11].</p>
+<h2>3.6 Web dashboard</h2>
+<p>The frontend is a single page written with Alpine.js and hand-written CSS, served by the backend. Its look follows an OMR answer sheet: key shares are drawn as answer bubbles that fill in as custodians release them. It supports light and dark themes and phone-width screens.</p>
+<div class="keep"><h2>3.7 Implementation versions</h2>
+<table class="compact">
+  <tr><th style="width:42%">Component</th><th>Version used in the project</th></tr>
+  <tr><td>Fabric peer and orderer</td><td>2.5.16 (test-network sample)</td></tr>
+  <tr><td>Fabric CA</td><td>1.5.23</td></tr>
+  <tr><td>Chaincode Go module</td><td>Go 1.22; fabric-contract-api-go v2.2.0; fabric-chaincode-go v2.1.0</td></tr>
+  <tr><td>Backend Go module</td><td>Go 1.22; Fiber v2.52.6; fabric-gateway v1.7.1; gRPC 1.69.4; pgx v5.7.4; minio-go v7.0.88; golang-jwt v5.2.2; x/crypto v0.33.0</td></tr>
+  <tr><td>PostgreSQL</td><td>16 (alpine image), host port 5433</td></tr>
+  <tr><td>MinIO</td><td>2025.7.23 (bitnami image), ports 9000 and 9001</td></tr>
+  <tr><td>Frontend</td><td>Alpine.js 3.14.9; fonts Big Shoulders and Atkinson Hyperlegible (bundled)</td></tr>
+</table></div>
+</section>
+
+<!-- ================= 4 ARCHITECTURE ================= -->
+<section class="chapter">
+<h1>4. System architecture and Fabric network</h1>
+<h2>4.1 High-level architecture</h2>
+<p>The browser talks only to the Go backend. The backend authenticates the user, performs the cryptography, stores ciphertext in MinIO and private material in PostgreSQL, and submits ledger transactions through Fabric Gateway as that user. The chaincode on both organisations’ peers makes every decision that matters: whether an exam can be sealed, whether a share is accepted, who holds a packet, and whether a leak trace may be recorded.</p>
+<figure>
+<svg viewBox="0 0 640 400" xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="9.5" fill="#253342">
+  <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#6d7c8c"/></marker></defs>
+  <rect x="190" y="8" width="260" height="48" rx="10" fill="#eaf2fb" stroke="#8fb3d9"/>
+  <text x="320" y="27" text-anchor="middle" font-weight="bold" fill="#17324d">Web dashboard (Alpine.js)</text>
+  <text x="320" y="43" text-anchor="middle" font-size="8.5">Board, custodian, courier, centre, investigator</text>
+  <line x1="320" y1="56" x2="320" y2="92" stroke="#6d7c8c" marker-end="url(#ar)"/>
+  <text x="328" y="78" font-size="8">HTTPS JSON, Bearer JWT</text>
+  <rect x="140" y="94" width="360" height="74" rx="10" fill="#e8f5ef" stroke="#86c2a2"/>
+  <text x="320" y="113" text-anchor="middle" font-weight="bold" fill="#17324d">Go + Fiber backend</text>
+  <text x="320" y="129" text-anchor="middle" font-size="8.5">auth and role checks; services: upload, release, decrypt, trace</text>
+  <text x="320" y="143" text-anchor="middle" font-size="8.5">pcrypto (AES-GCM, Shamir, sealed boxes, Argon2id); variant (shuffle, fingerprint, score)</text>
+  <text x="320" y="157" text-anchor="middle" font-size="8.5">ledger interface: Fabric Gateway or dev ledger</text>
+  <line x1="200" y1="168" x2="100" y2="214" stroke="#6d7c8c" marker-end="url(#ar)"/>
+  <line x1="320" y1="168" x2="320" y2="214" stroke="#6d7c8c" marker-end="url(#ar)"/>
+  <line x1="440" y1="168" x2="540" y2="214" stroke="#6d7c8c" marker-end="url(#ar)"/>
+  <text x="96" y="192" font-size="8">accounts, sealed shares,</text><text x="96" y="202" font-size="8">encrypted seeds</text>
+  <text x="326" y="196" font-size="8">PSL1 ciphertext</text>
+  <text x="496" y="192" font-size="8">submit / evaluate</text><text x="496" y="202" font-size="8">as the signed-in user</text>
+  <rect x="10" y="216" width="190" height="60" rx="10" fill="#fdf3e1" stroke="#e0b665"/>
+  <text x="105" y="236" text-anchor="middle" font-weight="bold" fill="#17324d">PostgreSQL 16</text>
+  <text x="105" y="251" text-anchor="middle" font-size="8.3">users, exams, papers, sealed_shares,</text>
+  <text x="105" y="263" text-anchor="middle" font-size="8.3">variants, leak_reports</text>
+  <rect x="225" y="216" width="190" height="60" rx="10" fill="#efeafb" stroke="#a996d8"/>
+  <text x="320" y="236" text-anchor="middle" font-weight="bold" fill="#17324d">MinIO object storage</text>
+  <text x="320" y="251" text-anchor="middle" font-size="8.3">master.psl and one variant per centre</text>
+  <text x="320" y="263" text-anchor="middle" font-size="8.3">encrypted only, never plaintext</text>
+  <rect x="440" y="216" width="190" height="60" rx="10" fill="#e8f5ef" stroke="#86c2a2"/>
+  <text x="535" y="236" text-anchor="middle" font-weight="bold" fill="#17324d">Fabric Gateway client</text>
+  <text x="535" y="251" text-anchor="middle" font-size="8.3">one connection per user,</text>
+  <text x="535" y="263" text-anchor="middle" font-size="8.3">signed with that user’s key</text>
+  <line x1="535" y1="276" x2="535" y2="306" stroke="#6d7c8c" marker-end="url(#ar)"/>
+  <rect x="200" y="308" width="430" height="84" rx="10" fill="#eaf2fb" stroke="#8fb3d9"/>
+  <text x="415" y="327" text-anchor="middle" font-weight="bold" fill="#17324d">Hyperledger Fabric channel “mychannel”</text>
+  <rect x="215" y="337" width="120" height="44" rx="7" fill="#fff" stroke="#8fb3d9"/>
+  <text x="275" y="355" text-anchor="middle" font-size="8.5" font-weight="bold">peer0.org1</text><text x="275" y="369" text-anchor="middle" font-size="8">Org1MSP endorser</text>
+  <rect x="355" y="337" width="120" height="44" rx="7" fill="#fff" stroke="#8fb3d9"/>
+  <text x="415" y="355" text-anchor="middle" font-size="8.5" font-weight="bold">peer0.org2</text><text x="415" y="369" text-anchor="middle" font-size="8">Org2MSP endorser</text>
+  <rect x="495" y="337" width="120" height="44" rx="7" fill="#fff" stroke="#8fb3d9"/>
+  <text x="555" y="355" text-anchor="middle" font-size="8.5" font-weight="bold">paperseal chaincode</text><text x="555" y="369" text-anchor="middle" font-size="8">AND endorsement</text>
+  <rect x="10" y="318" width="170" height="64" rx="10" fill="#fbeaea" stroke="#df9a9a"/>
+  <text x="95" y="338" text-anchor="middle" font-weight="bold" fill="#17324d">What stays off-chain</text>
+  <text x="95" y="353" text-anchor="middle" font-size="8.2">paper plaintext, key K,</text>
+  <text x="95" y="365" text-anchor="middle" font-size="8.2">seeds, sealed shares</text>
+</svg>
+<figcaption>Figure 1. High-level PaperSeal component and data-flow architecture.</figcaption>
+</figure>
+
+<h2>4.2 Network topology</h2>
+<p>The network is based on the Fabric test-network sample: two application organisations, each with one peer and a Fabric CA, and an ordering organisation with one Raft orderer. Org1 represents the examination authority side (board, a vault custodian, courier and centres); Org2 represents independent parties (the testing agency, an observer and the cyber-cell investigator). The custodians are split across organisations: Org1, the board’s organisation, holds one of the three shares, so it cannot open a 2-of-3 paper on its own. In this demo Org2 holds two shares; a deployment in which no organisation may reach k alone would add a third custodian organisation or raise k.</p>
+<figure>
+<svg viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" font-family="Arial" font-size="9" fill="#253342">
+  <rect x="150" y="10" width="340" height="40" rx="9" fill="#fdf3e1" stroke="#e0b665"/>
+  <text x="320" y="27" text-anchor="middle" font-weight="bold" fill="#17324d">OrdererOrg: orderer.example.com:7050 (Raft)</text>
+  <text x="320" y="41" text-anchor="middle" font-size="8">ca_orderer:9054 issues orderer identities</text>
+  <rect x="20" y="92" width="600" height="34" rx="9" fill="#eaf2fb" stroke="#8fb3d9"/>
+  <text x="320" y="107" text-anchor="middle" font-weight="bold" fill="#17324d">Channel mychannel: shared ledger and the paperseal chaincode definition (v1.0, sequence 1)</text>
+  <text x="320" y="120" text-anchor="middle" font-size="8">Endorsement policy AND('Org1MSP.peer','Org2MSP.peer')</text>
+  <line x1="320" y1="50" x2="320" y2="92" stroke="#6d7c8c" stroke-dasharray="4 3"/><text x="326" y="76" font-size="8">ordering</text>
+  <rect x="20" y="160" width="290" height="130" rx="10" fill="#e8f5ef" stroke="#86c2a2"/>
+  <text x="165" y="179" text-anchor="middle" font-weight="bold" fill="#17324d">Org1MSP</text>
+  <rect x="35" y="188" width="125" height="40" rx="7" fill="#fff" stroke="#86c2a2"/><text x="97" y="205" text-anchor="middle" font-weight="bold" font-size="8.3">peer0.org1:7051</text><text x="97" y="218" text-anchor="middle" font-size="7.8">endorses and commits</text>
+  <rect x="170" y="188" width="125" height="40" rx="7" fill="#fff" stroke="#86c2a2"/><text x="232" y="205" text-anchor="middle" font-weight="bold" font-size="8.3">ca_org1:7054</text><text x="232" y="218" text-anchor="middle" font-size="7.8">role and pid attributes</text>
+  <text x="165" y="248" text-anchor="middle" font-size="8">board1, custodian1, courier1,</text>
+  <text x="165" y="261" text-anchor="middle" font-size="8">centre1, centre2, centre3</text>
+  <text x="165" y="279" text-anchor="middle" font-size="7.6" fill="#627282">chaincode container dev-peer0.org1…paperseal_1.0</text>
+  <rect x="330" y="160" width="290" height="130" rx="10" fill="#efeafb" stroke="#a996d8"/>
+  <text x="475" y="179" text-anchor="middle" font-weight="bold" fill="#17324d">Org2MSP</text>
+  <rect x="345" y="188" width="125" height="40" rx="7" fill="#fff" stroke="#a996d8"/><text x="407" y="205" text-anchor="middle" font-weight="bold" font-size="8.3">peer0.org2:9051</text><text x="407" y="218" text-anchor="middle" font-size="7.8">endorses and commits</text>
+  <rect x="480" y="188" width="125" height="40" rx="7" fill="#fff" stroke="#a996d8"/><text x="542" y="205" text-anchor="middle" font-weight="bold" font-size="8.3">ca_org2:8054</text><text x="542" y="218" text-anchor="middle" font-size="7.8">role and pid attributes</text>
+  <text x="475" y="248" text-anchor="middle" font-size="8">custodian2, custodian3,</text>
+  <text x="475" y="261" text-anchor="middle" font-size="8">investigator1</text>
+  <text x="475" y="279" text-anchor="middle" font-size="7.6" fill="#627282">chaincode container dev-peer0.org2…paperseal_1.0</text>
+  <line x1="165" y1="126" x2="165" y2="160" stroke="#6d7c8c"/><line x1="475" y1="126" x2="475" y2="160" stroke="#6d7c8c"/>
+</svg>
+<figcaption>Figure 2. Hyperledger Fabric network topology and organisation membership.</figcaption>
+</figure>
+<table class="compact">
+  <tr><th>Organisation</th><th>MSP ID</th><th>Peer</th><th>Peer port</th><th>CA</th><th>Users enrolled</th></tr>
+  <tr><td>Org1</td><td>Org1MSP</td><td>peer0.org1.example.com</td><td>7051</td><td>ca_org1 :7054</td><td>board1, custodian1, courier1, centre1–3</td></tr>
+  <tr><td>Org2</td><td>Org2MSP</td><td>peer0.org2.example.com</td><td>9051</td><td>ca_org2 :8054</td><td>custodian2, custodian3, investigator1</td></tr>
+  <tr><td>OrdererOrg</td><td>OrdererMSP</td><td>orderer.example.com</td><td>7050</td><td>ca_orderer :9054</td><td>orderer only</td></tr>
+</table>
+
+<h2>4.3 Channel, endorsement and identities</h2>
+<p>There is one channel, <code>mychannel</code>, and one chaincode, <code>paperseal</code> (Go, version 1.0, sequence 1), approved by both organisations. The explicit <code>AND</code> policy means a transaction is valid only if both peers execute the chaincode and produce identical read and write sets. Every rejection message in the chaincode is deterministic, for example the clock-skew detail never includes the measured skew, so honest peers never disagree on the write set.</p>
+<p>Users are registered with <code>fabric-ca-client register --id.attrs 'role=custodian:ecert,pid=custodian2:ecert'</code> and enrolled, which places both attributes in the certificate. Each enrolled certificate and key is copied to <code>network/identities/&lt;user&gt;/</code> for the backend’s gateway connections.</p>
+
+<h2>4.4 On-chain and off-chain data boundary</h2>
+<table>
+  <tr><th style="width:16%">Location</th><th style="width:44%">Data stored</th><th>Design reason</th></tr>
+  <tr><td>Fabric world state</td><td>Exam record, share commitments, sealed-share hashes, variant fingerprint and ciphertext hashes, fingerprint index, custody state and handovers, release attempts and accepted releases, access records, leak traces, audit events.</td><td>Shared, ordered and endorsed by both organisations; append-only history; decisions made by chaincode.</td></tr>
+  <tr><td>MinIO</td><td><code>exams/&lt;exam&gt;/&lt;upload&gt;/master.psl</code> and <code>variants/&lt;centre&gt;.psl</code>, all AES-256-GCM ciphertext.</td><td>Large objects stay off the ledger; no plaintext is ever written.</td></tr>
+  <tr><td>PostgreSQL</td><td>Users, bcrypt hashes, wrapped custodian private keys, sealed shares, seeds encrypted under the master key, object keys, leak reports.</td><td>Private material that must not be shared with the whole channel.</td></tr>
+  <tr><td>Browser</td><td>The JWT in local storage; decrypted paper only in page memory.</td><td>No persistent paper data on the client.</td></tr>
+</table>
+<div class="callout"><div class="head">PRIVACY CLARIFICATION</div><p>The ledger never stores the question paper, the paper key K or the variant seeds. It stores hashes, commitments and signed events. The released shares do enter ledger state after an accepted release, which is why K becomes reconstructable by channel members once the exam has started; see limitation L3 in Section 10.</p></div>
+
+<h2>4.5 A Fabric-independent core</h2>
+<p>All business rules are in <code>chaincode/core</code>, which has no Fabric imports. It reaches the ledger through a small <code>Stub</code> interface (get and put state, composite keys, range queries, history, transaction ID and time, peer time, caller identity, events). Two implementations run the same code: the Fabric contract wraps the transaction context, and the development ledger uses an in-memory store with Fabric-like semantics, persisted to PostgreSQL with commit-on-success. A test confirms that both build identical composite keys. This made it possible to test every rule without a network and then run the same rules on Fabric.</p>
+</section>
+<!--PART2-->
+</body>
+</html>

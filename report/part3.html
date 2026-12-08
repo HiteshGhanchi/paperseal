@@ -1,0 +1,228 @@
+<!-- ================= 9 TESTING ================= -->
+<section class="chapter">
+<h1>9. Testing and results</h1>
+<p>Testing was done at three levels: unit tests of the chaincode rules and the cryptography, API integration tests against a real PostgreSQL database, and a scripted end-to-end scenario run against the live two-organisation Fabric network. All 43 automated tests pass, and the end-to-end scenario passes all 30 of its checks on Fabric.</p>
+<h2>9.1 Unit and integration tests</h2>
+<table class="compact">
+  <tr><th style="width:24%">Package</th><th style="width:8%">Tests</th><th>What is verified</th></tr>
+  <tr><td><code>chaincode/core</code></td><td>23</td><td>Exam validation and duplicates; sealing rules and one-shot seal; every ReleaseShare outcome; time-lock reported before share inspection; early attempts without a share; clock skew; forward-dated releases still time-locked; cross-organisation impersonation refused; non-members logged as unauthorised; opening at k and duplicate rejection; participant visibility; handover chain and seal mismatch; access only when OPEN; leak-trace method rules; audit trail and history; strict JSON decoding.</td></tr>
+  <tr><td><code>chaincode/contract</code></td><td>3</td><td>Contract metadata is valid; composite keys built by the dev store match the Fabric shim byte for byte; a full flow through the Fabric stub adapter with transient data.</td></tr>
+  <tr><td><code>backend/internal/pcrypto</code></td><td>6</td><td>AES-GCM round trip and tamper detection; GF(2<sup>8</sup>) inverses; Shamir reconstruction from every k-subset and its error cases; sealed boxes and key wrapping; key-commitment test vector.</td></tr>
+  <tr><td><code>backend/internal/variant</code></td><td>7</td><td>Deterministic, valid orderings; golden vector; uniformity of the shuffle; exact match; accuracy of partial matching; weak observations stay inconclusive; unknown IDs rejected.</td></tr>
+  <tr><td><code>backend/internal/ledger</code></td><td>1</td><td>Parsing of <code>PSERR</code> codes out of Fabric gateway error text.</td></tr>
+  <tr><td><code>backend/internal/api</code> (integration)</td><td>3</td><td>The full story over HTTP; a tampered ciphertext in object storage is detected; exam isolation between centres and the concurrent-upload claim.</td></tr>
+</table>
+<pre class="term"><!--INCLUDE term/tests.txt--></pre>
+<p class="small" style="text-align:center"><i>Output 1. Unit and integration test run (all packages pass).</i></p>
+
+<h2>9.2 End-to-end scenario on Fabric</h2>
+<p>The script <code>scripts/e2e-demo.sh</code> drives the complete story through the REST API with the backend in Fabric mode: nine logins, exam creation, sealing, six handovers with one deliberate seal mismatch, an early release attempt, a locked centre, a real wait for the start time, two releases, a duplicate, centre decryption with verification, an exact leak trace and a partial (three-question) leak trace, and the audit trail. The transcript below is from the live network.</p>
+<pre class="term"><!--INCLUDE term/e2e.txt--></pre>
+<p class="small" style="text-align:center"><i>Output 2. End-to-end run against the two-organisation Fabric network: 30 of 30 checks pass.</i></p>
+
+<div class="keep"><h2>9.3 Observed results</h2>
+<table class="compact">
+  <tr><th style="width:34%">Scenario</th><th style="width:33%">Expected</th><th>Observed on Fabric</th></tr>
+  <tr><td>Custodian releases before the start time</td><td>Refused, attempt recorded</td><td>HTTP 423, <code>REJECTED_TIMELOCK</code>, attempt in the audit trail</td></tr>
+  <tr><td>Centre opens before k shares</td><td>Refused</td><td>HTTP 423</td></tr>
+  <tr><td>Two custodians release after start</td><td>Exam opens at k = 2</td><td>Both accepted; status <code>OPEN</code></td></tr>
+  <tr><td>Same custodian releases again</td><td>Refused, recorded</td><td>HTTP 409, <code>REJECTED_DUPLICATE</code></td></tr>
+  <tr><td>Courier delivers with a different seal</td><td>Flagged</td><td><code>sealMismatch = true</code>, shown in red</td></tr>
+  <tr><td>Centre decrypts its copy</td><td>Key and file verified</td><td>Key matches commitment; ciphertext matches hash; access logged</td></tr>
+  <tr><td>Full leaked copy traced</td><td>Exact match</td><td><code>EXACT</code>, correct centre, verified on-chain</td></tr>
+  <tr><td>Three-question photo traced</td><td>Best match</td><td><code>BEST_MATCH</code>, correct centre at 100%, next centre 25%, lead 75 points</td></tr>
+  <tr><td>Admin identity without attributes queries an exam</td><td>Refused</td><td><code>PSERR|FORBIDDEN|identity has no role/pid attributes</code></td></tr>
+</table></div>
+</section>
+
+<!-- ================= 10 SECURITY ================= -->
+<section class="chapter">
+<h1>10. Security and privacy analysis</h1>
+<h2>10.1 Implemented controls</h2>
+<ul>
+  <li>Certificate-attribute authorisation in chaincode, with role-to-MSP rules and custodian-to-organisation binding.</li>
+  <li><code>AND</code> endorsement by both organisations for every transaction, with deterministic rejection messages.</li>
+  <li>Time-lock on both the transaction time and the endorsing peer’s clock, with a 5-minute skew limit.</li>
+  <li>Refused release attempts committed as permanent records; shares passed only as transient data, and not at all before the start time.</li>
+  <li>k-of-n Shamir sharing with sealed shares and password-wrapped custodian keys.</li>
+  <li>On-chain hashes for every variant ciphertext and every sealed share, checked before use; key commitment checked before decryption.</li>
+  <li>Associated data binding each ciphertext and seed to its exam and centre.</li>
+  <li>Pre-committed per-centre fingerprints with an on-chain index; best matches checked against the commitment.</li>
+  <li>Holder-only handovers with sequence numbers and seal-mismatch flags; participant-only visibility for custodians and centres.</li>
+  <li>bcrypt passwords, constant-time login path, required secrets outside development mode, and errors that hide internals.</li>
+</ul>
+<h2>10.2 Threats and mitigations</h2>
+<table class="compact">
+  <tr><th style="width:24%">Threat</th><th style="width:40%">Prototype mitigation</th><th>Residual concern</th></tr>
+  <tr><td>Insider opens the paper early</td><td>Chaincode time-lock endorsed by both organisations; attempt recorded; no share sent before start.</td><td>k custodians colluding off-chain can rebuild K.</td></tr>
+  <tr><td>One custodian acts alone</td><td>k ≥ 2; fewer than k shares reveal nothing; password needed to unseal.</td><td>Collusion of k custodians.</td></tr>
+  <tr><td>Forged or forward-dated timestamp</td><td>Both clocks must pass the start time; skew over 5 minutes refused.</td><td>An endorsing peer whose clock runs fast.</td></tr>
+  <tr><td>Ciphertext tampered or swapped in MinIO</td><td>On-chain ciphertext hash checked before decryption; AES-GCM associated data.</td><td>The master object is never read back.</td></tr>
+  <tr><td>Sealed share replaced in the database</td><td>On-chain sealed-share hash checked first; commitment checked by chaincode.</td><td>None known.</td></tr>
+  <tr><td>Cross-organisation custodian impersonation</td><td>Caller MSP must equal the custodian’s recorded MSP.</td><td>A compromised backend holds demo keys.</td></tr>
+  <tr><td>Seal substituted in transit</td><td>Seal-number mismatch flagged on the ledger and in the UI.</td><td>Seal numbers are typed, not physically verified.</td></tr>
+  <tr><td>False accusation of a centre</td><td>Exact match verified in chaincode; best match never marked verified.</td><td>The score itself is computed off-chain.</td></tr>
+  <tr><td>Centre denies receiving or opening</td><td>Signed handovers, delivery flag, access records.</td><td>Shows that it opened, not what it did next.</td></tr>
+  <tr><td>Concurrent or retried uploads</td><td>Database claim, per-upload object keys, rollback only on definite rejection.</td><td>Leftover data after an unknown outcome until retry.</td></tr>
+</table>
+<h2>10.3 Known limitations</h2>
+<table class="compact">
+  <tr><th class="col-id">ID</th><th style="width:44%">Limitation</th><th>Effect</th></tr>
+  <tr><td>L1</td><td>The backend sees K at upload and plaintext shares at release.</td><td>A compromised backend could read the paper early.</td></tr>
+  <tr><td>L2</td><td>The master key decrypts every seed.</td><td>The operator can compute every centre’s ordering.</td></tr>
+  <tr><td>L3</td><td>Accepted releases put shares in ledger state.</td><td>After start, channel members can rebuild K.</td></tr>
+  <tr><td>L4</td><td>The time-lock is enforced only inside chaincode.</td><td>k colluding custodians bypass it off-chain.</td></tr>
+  <tr><td>L5</td><td>After start, peers receive shares as transient data, even for refused attempts.</td><td>Both organisations’ peers see submitted shares.</td></tr>
+  <tr><td>L6</td><td>The time-lock relies on peer clocks; dev mode equates peer and transaction time.</td><td>Production needs synchronised clocks.</td></tr>
+  <tr><td>L7</td><td>The backend holds every demo user’s Fabric signing key.</td><td>Production users should sign in their own clients.</td></tr>
+  <tr><td>L8</td><td>Leak scores are computed off-chain.</td><td>The ledger proves the fingerprint, not the score.</td></tr>
+  <tr><td>L9–L11</td><td>Master object unchecked; client-supplied custody timestamps; unsalted fingerprints enumerable near the 10<sup>6</sup> floor.</td><td>Documented; see the threat model in the repository.</td></tr>
+</table>
+<div class="callout note"><div class="head">DEVELOPMENT MODE</div><p>The development ledger is stored in PostgreSQL and is not tamper-evident, and demo credentials are public with the repository. Both exist for teaching and testing only. The ledger guarantees described in this report apply to Fabric mode.</p></div>
+</section>
+
+<!-- ================= 11 IMAGES ================= -->
+<section class="chapter">
+<h1>11. Application images</h1>
+<div class="shot"><div class="cap">Figure 10 - Sign-in page with the demo participants grouped by role</div><img src="assets/shots/01-signin.jpg" alt=""></div>
+<div class="shot"><div class="cap">Figure 11 - Board creates an exam: custodians, threshold, centres and start time</div><img src="assets/shots/02-board-create.jpg" alt=""></div>
+
+<div class="shot"><div class="cap">Figure 12 - Board seals the paper; key shares shown as answer-sheet bubbles with the time-lock countdown</div>
+  <img src="assets/shots/03-board-sealed.jpg" alt=""><div class="sub">12(a) Exam sealed, 0 of 2 needed shares released, opens in 7 minutes</div>
+  <img src="assets/shots/04-board-commitments.jpg" alt=""><div class="sub">12(b) Commitments recorded on the ledger: key commitment, share commitments, centre fingerprints and ciphertext hashes</div>
+</div>
+
+<div class="shot"><div class="cap">Figure 13 - Chain of custody with a seal-number mismatch flagged on delivery</div><img src="assets/shots/05-custody.jpg" alt=""></div>
+
+<div class="shot"><div class="cap">Figure 14 - Custodian tries to release before the start time</div>
+  <img src="assets/shots/07-release-dialog.jpg" alt=""><div class="sub">14(a) Password dialog that unlocks the sealed share</div>
+  <img src="assets/shots/06-custodian-early.jpg" alt=""><div class="sub">14(b) The smart contract refuses: “Refused: too early”, and the attempt is recorded</div>
+</div>
+
+<div class="shot"><div class="cap">Figure 15 - Centre view while the paper is still locked</div><img src="assets/shots/08-centre-locked.jpg" alt=""></div>
+
+<div class="shot"><div class="cap">Figure 16 - Release attempts and audit trail as seen by the board</div>
+  <img src="assets/shots/09-release-attempts.jpg" alt=""><div class="sub">16(a) Release attempts: one too early, two accepted, one duplicate</div>
+  <img src="assets/shots/10-audit.jpg" alt=""><div class="sub">16(b) Audit trail: one entry per ledger transaction, the seal mismatch in red</div>
+</div>
+
+<div class="shot"><div class="cap">Figure 17 - Exam opened after the start time</div>
+  <img src="assets/shots/11-board-open.jpg" alt=""><div class="sub">17(a) Board view: all share bubbles filled, time-lock lifted</div>
+  <img src="assets/shots/12-centre-paper.jpg" alt=""><div class="sub">17(b) Centre 2 opens its own shuffled copy after three integrity checks</div>
+</div>
+
+<div class="shot"><div class="cap">Figure 18 - Investigator traces leaked copies to their centre</div>
+  <img src="assets/shots/13-trace-partial.jpg" alt=""><div class="sub">18(a) A photo of three questions: best match, Centre 2 ahead by a wide margin</div>
+  <img src="assets/shots/14-trace-exact.jpg" alt=""><div class="sub">18(b) A complete leaked copy: exact fingerprint match verified on the ledger</div>
+</div>
+
+<div class="shot phone"><div class="cap">Figure 19 - Responsive layout: centre view on a phone in dark mode</div><img src="assets/shots/15-mobile-dark.jpg" alt=""></div>
+
+<div class="shot"><div class="cap">Figure 20 - Hyperledger Fabric network containers and the committed PaperSeal chaincode</div>
+<pre class="term"><!--INCLUDE term/docker-ps.txt--></pre>
+<div class="sub">20(a) Orderer, both peers, the three Fabric CAs, one chaincode container per peer, PostgreSQL and MinIO</div>
+<pre class="term"><!--INCLUDE term/peer.txt--></pre>
+<div class="sub">20(b) Chaincode approved by both organisations; an admin without role attributes is refused, while board1’s certificate can read the exam record</div>
+</div>
+</section>
+
+<!-- ================= 12 CONCLUSION ================= -->
+<section class="chapter">
+<h1>12. Conclusion and future work</h1>
+<p>PaperSeal shows that a permissioned blockchain can remove the two structural weaknesses of today’s examination-paper process. No single person, including the examination board, can open the paper early: the key exists only as k-of-n shares held by independent custodians, and the chaincode, endorsed by both organisations, refuses every share before the start time on both the client’s and the peer’s clock. Every refused attempt becomes permanent evidence. And because each centre’s copy is fingerprinted on the ledger before the exam, a leaked copy, even a photo of a few questions, can be traced to its centre, whose signed chain of custody then narrows down who held the packet.</p>
+<p>The paper itself never touches the ledger. Fabric holds only hashes, commitments and signed events, while ciphertext stays in MinIO and private material in PostgreSQL, each checked against the ledger before use. The business rules are independent of Fabric, so they are tested without a network and run unchanged as chaincode. The prototype runs on a real two-organisation Fabric 2.5 network, passes 43 automated tests and a 30-check end-to-end scenario, and its limitations are documented rather than hidden.</p>
+<h2>Future work</h2>
+<ul>
+  <li><b>Private data collections</b> to keep released shares visible only to the custodian’s organisation (L3, L5).</li>
+  <li><b>Threshold decryption in custodian clients</b>, so the backend never sees K or a plaintext share (L1, L2, L7).</li>
+  <li><b>Per-user signing</b> in a wallet or browser extension instead of backend-held keys (L7).</li>
+  <li><b>Zero-knowledge proofs</b> that a partial leak matches a committed fingerprint, so the score can be verified without revealing seeds (L8).</li>
+  <li><b>A third custodian organisation</b> and peer clock monitoring for production deployments (L6).</li>
+</ul>
+
+<h2>References</h2>
+<div class="refs">
+<p>[1] Supreme Court of India proceedings on NEET-UG 2024 irregularities, July–August 2024; Ministry of Education, Government of India, cancellation of UGC-NET June 2024, 19 June 2024.</p>
+<p>[2] Hyperledger Project, “Hyperledger Fabric v2.5: Key concepts - Peers, Ledger and Transaction flow,” official documentation. https://hyperledger-fabric.readthedocs.io/en/release-2.5/</p>
+<p>[3] Hyperledger Project, “Hyperledger Fabric v2.5: Endorsement policies,” official documentation. https://hyperledger-fabric.readthedocs.io/en/release-2.5/endorsement-policies.html</p>
+<p>[4] Hyperledger Project, “Fabric CA User’s Guide: Attribute-based access control,” official documentation. https://hyperledger-fabric-ca.readthedocs.io/en/latest/users-guide.html</p>
+<p>[5] Hyperledger Project, “Hyperledger Fabric v2.5: Fabric Gateway,” official documentation. https://hyperledger-fabric.readthedocs.io/en/release-2.5/gateway.html</p>
+<p>[6] M. Dworkin, NIST Special Publication 800-38D, “Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC,” 2007.</p>
+<p>[7] National Institute of Standards and Technology, FIPS PUB 180-4, “Secure Hash Standard,” 2015.</p>
+<p>[8] A. Shamir, “How to Share a Secret,” Communications of the ACM, vol. 22, no. 11, pp. 612–613, 1979.</p>
+<p>[9] A. Langley, M. Hamburg and S. Turner, RFC 7748, “Elliptic Curves for Security,” IETF, 2016; D. J. Bernstein, T. Lange and P. Schwabe, “The security impact of a new cryptographic library (NaCl),” LATINCRYPT 2012.</p>
+<p>[10] A. Biryukov, D. Dinu, D. Khovratovich and S. Josefsson, RFC 9106, “Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications,” IETF, 2021.</p>
+<p>[11] D. E. Knuth, “The Art of Computer Programming, Vol. 2: Seminumerical Algorithms,” 3rd ed., Addison-Wesley, 1997 (Algorithm P, shuffling); H. Krawczyk, M. Bellare and R. Canetti, RFC 2104, “HMAC: Keyed-Hashing for Message Authentication,” IETF, 1997.</p>
+</div>
+</section>
+
+<!-- ================= APPENDICES ================= -->
+<section class="chapter">
+<h1>Appendix A - Backend API summary</h1>
+<table class="compact">
+  <tr><th style="width:38%">Method / path</th><th style="width:30%">Purpose</th><th>Roles / authority</th></tr>
+  <tr><td><code>GET /api/health</code></td><td>Ledger mode and ledger time</td><td>Public</td></tr>
+  <tr><td><code>POST /api/auth/login</code></td><td>Log in, receive a JWT</td><td>Public</td></tr>
+  <tr><td><code>GET /api/me</code></td><td>Current user</td><td>Any signed-in user</td></tr>
+  <tr><td><code>GET /api/users</code></td><td>Users for the create-exam form</td><td>Board</td></tr>
+  <tr><td><code>GET /api/exams</code></td><td>Exams visible to the caller</td><td>Any; filtered by chaincode</td></tr>
+  <tr><td><code>POST /api/exams</code></td><td>Create an exam</td><td>Board; <code>CreateExam</code></td></tr>
+  <tr><td><code>GET /api/exams/:id</code></td><td>Exam, commitments, paper metadata</td><td>Any participant</td></tr>
+  <tr><td><code>POST /api/exams/:id/paper</code></td><td>Encrypt, split and seal</td><td>Board (creator); <code>SealExam</code></td></tr>
+  <tr><td><code>GET /api/exams/:id/my-share</code></td><td>Own share commitment and state</td><td>Custodian</td></tr>
+  <tr><td><code>POST /api/exams/:id/release</code></td><td>Release own share</td><td>Custodian; <code>ReleaseShare</code></td></tr>
+  <tr><td><code>GET /api/exams/:id/attempts</code></td><td>Release attempts</td><td>Board, investigator</td></tr>
+  <tr><td><code>GET /api/exams/:id/variant</code></td><td>Decrypt own copy</td><td>Centre; <code>LogPaperAccess</code></td></tr>
+  <tr><td><code>POST /api/exams/:id/custody/:centre/handover</code></td><td>Sign a handover</td><td>Board, courier, centre (holder); <code>Handover</code></td></tr>
+  <tr><td><code>GET /api/exams/:id/custody/:centre</code></td><td>Custody log</td><td>Board, investigator, courier, own centre</td></tr>
+  <tr><td><code>POST /api/exams/:id/leak-trace</code></td><td>Trace a leaked copy</td><td>Investigator; <code>RecordLeakTrace</code></td></tr>
+  <tr><td><code>GET /api/exams/:id/leak-traces</code></td><td>Recorded traces</td><td>Board, investigator</td></tr>
+  <tr><td><code>GET /api/exams/:id/audit</code></td><td>Audit trail and record history</td><td>Board, investigator</td></tr>
+  <tr><td><code>GET|POST /api/dev/clock</code></td><td>Read or advance the demo clock</td><td>Board; dev mode only</td></tr>
+</table>
+
+<h1 style="margin-top:20pt">Appendix B - Source-code map</h1>
+<table class="compact">
+  <tr><th style="width:24%">Area</th><th>Key paths</th></tr>
+  <tr><td>Chaincode rules</td><td>chaincode/core/{exam, release, custody, trace, audit, access, validate, state, keys, types, errors}.go</td></tr>
+  <tr><td>Fabric contract</td><td>chaincode/contract/{contract, fabricstub}.go; chaincode/main.go</td></tr>
+  <tr><td>Dev ledger store</td><td>chaincode/core/memstate/memstate.go; backend/internal/ledger/dev/dev.go</td></tr>
+  <tr><td>Fabric client</td><td>backend/internal/ledger/fabric/fabric.go; backend/internal/ledger/ledger.go</td></tr>
+  <tr><td>Cryptography</td><td>backend/internal/pcrypto/{aead, gf256, shamir, seal}.go</td></tr>
+  <tr><td>Variants and matching</td><td>backend/internal/variant/{drbg, permute, fingerprint, match}.go</td></tr>
+  <tr><td>Services</td><td>backend/internal/service/{service, seal, release, leak}.go</td></tr>
+  <tr><td>HTTP API</td><td>backend/internal/api/{router, auth, handlers, errors}.go</td></tr>
+  <tr><td>Storage</td><td>backend/internal/store/ (migrations, models, dev ledger persistence); backend/internal/blob/blob.go</td></tr>
+  <tr><td>Frontend</td><td>frontend/{index.html, app.js, styles.css}; frontend/vendor/</td></tr>
+  <tr><td>Network scripts</td><td>network/scripts/{install-fabric, up, deploy-cc, enroll-users, down, env}.sh</td></tr>
+  <tr><td>Tests and demo</td><td>chaincode/core/core_test.go; backend/internal/*/…_test.go; scripts/e2e-demo.sh</td></tr>
+  <tr><td>Documentation</td><td>README.md; docs/{architecture, chaincode, crypto, api, threat-model, demo}.md</td></tr>
+</table>
+</section>
+
+<section class="chapter">
+<h1>Appendix C - Reproducible startup and shutdown</h1>
+<p>The commands below run from the repository root on Linux with Docker, Go 1.22 and GNU Make installed.</p>
+<p><b>Repository Link: https://github.com/HiteshGhanchi/paperseal</b></p>
+<h2>C.1 Quick start with the development ledger</h2>
+<pre class="code">make dev-up        # PostgreSQL on 5433 and MinIO on 9000/9001
+make run           # backend and dashboard on http://localhost:8080</pre>
+<p>In development mode the board can move the ledger clock forward from the dashboard, so the whole story can be shown in a few minutes.</p>
+<h2>C.2 Full Hyperledger Fabric network</h2>
+<pre class="code">make fabric-install   # Fabric 2.5.16 binaries, images and samples (once)
+make fabric-up        # test network with CAs, channel mychannel
+make fabric-deploy    # package, approve (Org1, Org2) and commit paperseal
+make fabric-enroll    # register users with role and pid attributes
+make dev-up           # PostgreSQL and MinIO
+make run-fabric       # backend in Fabric mode (creates .env secrets once)</pre>
+<h2>C.3 Verify</h2>
+<pre class="code">curl -s http://localhost:8080/api/health     # {"mode":"fabric", ...}
+make test                                    # chaincode, crypto and variant unit tests
+make test-integration                        # API tests against PostgreSQL
+./scripts/e2e-demo.sh                        # 30-check end-to-end scenario</pre>
+<h2>C.4 Stop and reset</h2>
+<pre class="code">make fabric-down     # tear down the Fabric network and its ledger
+make dev-down        # stop PostgreSQL and MinIO, keep data
+make dev-reset       # stop and delete all development data</pre>
+<div class="callout"><div class="head">PRESERVE THE MASTER KEY</div><p>Keep the generated <code>.env</code> file unchanged while data from a previous run is in use. Its <code>PS_MASTER_KEY</code> protects the variant seeds; replacing it makes existing seeds undecryptable, so leak tracing for older exams would fail.</p></div>
+</section>

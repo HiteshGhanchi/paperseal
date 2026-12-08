@@ -1,0 +1,11 @@
+$ cd chaincode && go test -count=1 ./...
+ok  	github.com/paperseal/chaincode/contract	0.022s
+ok  	github.com/paperseal/chaincode/core	0.004s
+
+$ cd backend && go test -count=1 ./internal/pcrypto/... ./internal/variant/... ./internal/ledger/...
+ok  	github.com/paperseal/backend/internal/pcrypto	0.024s
+ok  	github.com/paperseal/backend/internal/variant	0.009s
+ok  	github.com/paperseal/backend/internal/ledger	0.001s
+
+$ make test-integration
+ok  	github.com/paperseal/backend/internal/api	3.102s

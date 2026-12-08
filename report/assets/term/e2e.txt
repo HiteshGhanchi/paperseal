@@ -1,0 +1,78 @@
+
+== Backend health
+  PASS backend reachable (HTTP 200)
+  ledger mode: fabric
+
+== Log in demo users
+  PASS 9 users logged in
+
+== Board creates EXAM-1796744294 (k=2 of n=3 custodians, 3 centres, starts 2026-12-08T15:39:44Z)
+  PASS exam created on ledger (HTTP 201)
+
+== Board uploads the paper: encrypt, split key, commit variants (one SealExam tx)
+  PASS paper sealed (HTTP 200)
+  PASS exam status = SEALED
+    centre1  fingerprint=c6d5ff8ce4b20561...  ciphertext=813f351e80fe19a1...
+    centre2  fingerprint=91e1d53e3c059aa0...  ciphertext=ac699cfc3befa576...
+    centre3  fingerprint=f3106101e2757969...  ciphertext=68ca3d3a847e8cb9...
+
+== Chain of custody: board1 -> courier1 -> centre (centre1 arrives with a different seal)
+  PASS board1 -> courier1 for centre1 (HTTP 200)
+  PASS courier1 -> centre1 (HTTP 200)
+  PASS board1 -> courier1 for centre2 (HTTP 200)
+  PASS courier1 -> centre2 (HTTP 200)
+  PASS board1 -> courier1 for centre3 (HTTP 200)
+  PASS courier1 -> centre3 (HTTP 200)
+  PASS centre1 seal mismatch flagged = true
+
+== Insider tries to open the paper early
+  PASS early release blocked by chaincode time-lock (HTTP 423)
+  PASS outcome = REJECTED_TIMELOCK
+  PASS centre cannot decrypt before k shares (HTTP 423)
+
+== Exam start time arrives
+  waiting 76s for start time...
+
+== Custodians release their shares (k=2)
+  PASS custodian1 released (HTTP 200)
+  PASS custodian2 released (HTTP 200)
+  PASS exam status = OPEN
+  PASS duplicate release rejected (HTTP 409)
+
+== Centre 2 reconstructs the key and decrypts its own variant
+  PASS variant decrypted (key + ciphertext verified) (HTTP 200)
+    Q1. Which law states that current through a conductor is proport  [C,D,A,B]
+    Q2. Which particle has no electric charge?  [C,A,D,B]
+    Q3. The work done in moving a charge around a closed loop in an   [D,B,A,C]
+
+== LEAK: centre2's full paper appears on social media
+  PASS trace recorded on ledger (HTTP 200)
+  PASS method = EXACT
+  PASS leaked from = centre2
+  PASS fingerprint found on-chain = true
+
+== LEAK: only a photo of 3 questions is found
+  PASS partial trace recorded (HTTP 200)
+  PASS method = BEST_MATCH
+  PASS leaked from = centre2
+  PASS scored variant matches its on-chain commitment = true
+  lead over runner-up: 75%
+    centre2  score=100%
+    centre1  score=25%
+    centre3  score=20.83%
+  custody of the leaked packet:
+    #1 board1 -> courier1 @ Govt Press, Mumbai seal=SEAL-centre2
+    #2 courier1 -> centre2 @ centre2 strongroom seal=SEAL-centre2
+
+== Audit trail
+  PASS audit readable (HTTP 200)
+    EXAM_CREATED: 1
+    EXAM_OPENED: 1
+    EXAM_SEALED: 1
+    HANDOVER: 6
+    LEAK_TRACE: 2
+    PAPER_ACCESS: 1
+    RELEASE_ATTEMPT: 3
+  PASS early attempt is on the ledger
+
+All 30 checks passed (exam EXAM-1796744294, outputs in scripts/out/)

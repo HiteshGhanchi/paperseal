@@ -1,0 +1,103 @@
+/* Print styles matching the department's mini-project report format. */
+@font-face { font-family: "Play"; src: url("assets/play-700.woff2") format("woff2"); font-weight: 700; }
+@font-face { font-family: "Play"; src: url("assets/play-400.woff2") format("woff2"); font-weight: 400; }
+
+@page { size: A4; margin: 19mm 19.5mm 16mm 19.5mm; }
+
+:root {
+  --navy: #17324d; --text: #253342; --muted: #627282; --blue: #2e6e9e; --teal: #2b817a;
+  --line: #253342; --soft: #d6dde5;
+}
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font-family: Arial, "Liberation Sans", sans-serif; font-size: 9.5pt; line-height: 1.38; color: var(--text); }
+p { margin: 0 0 7pt; text-align: left; }
+h1, h2, h3 { font-family: "Play", Arial, sans-serif; font-weight: 700; break-after: avoid; }
+h1 { font-size: 18pt; color: var(--navy); margin: 0 0 12pt; }
+h2 { font-size: 13pt; color: var(--blue); margin: 14pt 0 6pt; }
+h3 { font-size: 10.5pt; color: var(--navy); margin: 10pt 0 4pt; }
+section.chapter { break-before: page; }
+ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+li { margin-bottom: 2.5pt; }
+code, .mono { font-family: Consolas, "Liberation Mono", monospace; font-size: 8.3pt; }
+b { font-weight: bold; }
+.lead { margin-top: -4pt; }
+
+/* ---------- cover ---------- */
+.cover { text-align: center; padding-top: 24mm; }
+.cover img { width: 30mm; height: auto; margin-bottom: 4mm; }
+.cover .inst { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000; line-height: 1.25; margin: 0 0 4mm; text-align: center; }
+.cover .title { font-family: Arial, sans-serif; font-weight: bold; font-size: 28pt; color: var(--navy); margin: 9mm 0 3mm; letter-spacing: .3pt; }
+.cover .subtitle { font-size: 14pt; color: var(--blue); margin: 0 auto 9mm; max-width: 150mm; text-align: center; line-height: 1.3; }
+.cover .bar { height: 6mm; background: var(--teal); margin: 0 -2mm 10mm; }
+.cover .kind { font-weight: bold; font-size: 12pt; color: var(--navy); margin: 0 0 5mm; text-align: center; }
+.cover .label { font-weight: bold; font-size: 7.5pt; color: var(--muted); margin: 0 0 2mm; text-align: center; }
+.cover .names { font-size: 10pt; line-height: 1.6; margin: 0 0 7mm; text-align: center; }
+.cover .faculty { font-weight: bold; font-size: 11pt; color: var(--navy); margin: 0 0 1mm; text-align: center; }
+.cover .dept { font-size: 8pt; line-height: 1.6; text-align: center; margin: 0 0 8mm; }
+.cover .year { font-size: 7.5pt; font-style: italic; color: var(--muted); text-align: center; }
+
+.contents { break-before: page; }
+.contents ul { list-style: disc; padding-left: 14pt; }
+.contents li { margin-bottom: 1.5pt; font-size: 9.5pt; }
+
+/* ---------- tables ---------- */
+table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 7.5pt; line-height: 1.32; break-inside: auto; }
+tr { break-inside: avoid; }
+th { background: var(--navy); color: #fff; font-weight: bold; text-align: left; padding: 5pt 6pt; border: 1px solid var(--navy); vertical-align: middle; }
+td { padding: 4.5pt 6pt; border: 1px solid var(--line); vertical-align: middle; }
+td code { font-size: 7pt; }
+table.compact td, table.compact th { padding: 3pt 5pt; }
+.col-id { width: 11%; }
+
+/* ---------- callouts ---------- */
+.callout { background: #fdf6e7; border: 1px solid #f0dfb8; padding: 7pt 9pt; margin: 8pt 0 10pt; break-inside: avoid; }
+.callout .head { font-weight: bold; font-size: 7.5pt; color: #b06a12; margin-bottom: 3pt; letter-spacing: .3pt; }
+.callout p { margin: 0; font-size: 8.5pt; }
+.callout.note { background: #eef5fb; border-color: #c8dcef; }
+.callout.note .head { color: var(--blue); }
+
+/* ---------- figures ---------- */
+figure { margin: 10pt 0 12pt; text-align: center; break-inside: avoid; }
+figure svg { max-width: 100%; height: auto; }
+figcaption { font-size: 7.5pt; font-style: italic; color: var(--muted); margin-top: 5pt; text-align: center; }
+.shot { border: 1px dashed #9fb0c0; padding: 8pt 8pt 6pt; margin: 8pt 0 12pt; break-inside: avoid; }
+.shot .cap { font-size: 8pt; font-weight: bold; color: var(--blue); text-align: center; margin-bottom: 6pt; }
+.shot img { width: 100%; display: block; border: 1px solid #e3e8ee; }
+.shot .sub { font-size: 7.5pt; color: var(--text); text-align: center; margin: 3pt 0 6pt; }
+.shot .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt; }
+.shot.phone img { width: 46%; margin: 0 auto; }
+
+/* step flows (vertical boxes with arrows) */
+.flow { display: flex; flex-direction: column; align-items: center; gap: 0; margin: 4pt auto 0; width: 76%; }
+.flow .step { width: 100%; border: 1px solid; border-radius: 7pt; padding: 4pt 8pt; font-size: 7.4pt; line-height: 1.3; text-align: center; }
+.flow .step b { display: block; font-size: 7.6pt; color: var(--navy); }
+.flow .arrow { width: 1px; height: 9pt; background: #6d7c8c; position: relative; }
+.flow .arrow::after { content: ""; position: absolute; bottom: -1pt; left: -3pt; border: 3.5pt solid transparent; border-top: 4.5pt solid #6d7c8c; border-bottom: 0; }
+.c-blue { background: #eaf2fb; border-color: #8fb3d9 !important; }
+.c-green { background: #e8f5ef; border-color: #86c2a2 !important; }
+.c-yellow { background: #fdf3e1; border-color: #e0b665 !important; }
+.c-purple { background: #efeafb; border-color: #a996d8 !important; }
+.c-red { background: #fbeaea; border-color: #df9a9a !important; }
+
+/* decision chain for ReleaseShare */
+.chain { width: 92%; margin: 4pt auto 0; display: grid; grid-template-columns: 1fr 26pt 34%; align-items: center; row-gap: 0; }
+.chain .q { border: 1px solid #8fb3d9; background: #eaf2fb; border-radius: 6pt; padding: 3.5pt 7pt; font-size: 7.2pt; text-align: center; line-height: 1.25; }
+.chain .no { font-size: 6.5pt; color: var(--muted); text-align: center; position: relative; }
+.chain .no::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid #6d7c8c; }
+.chain .no span { background: #fff; position: relative; padding: 0 2pt; }
+.chain .out { border: 1px solid #df9a9a; background: #fbeaea; border-radius: 99pt; padding: 3pt 7pt; font-size: 7pt; font-weight: bold; text-align: center; color: #8a2a2a; }
+.chain .yes { grid-column: 1; height: 9pt; position: relative; }
+.chain .yes::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid #6d7c8c; }
+.chain .yes span { position: absolute; left: calc(50% + 4pt); top: 0; font-size: 6.3pt; color: var(--muted); }
+.chain .ok { border: 1px solid #86c2a2; background: #e8f5ef; border-radius: 6pt; padding: 4pt 7pt; font-size: 7.3pt; text-align: center; font-weight: bold; color: #1d5e3e; }
+
+/* terminal output */
+pre.term { background: #1d2230; color: #d7dde8; font-family: Consolas, "Liberation Mono", monospace; font-size: 6.6pt; line-height: 1.38; padding: 7pt 9pt; border-radius: 3pt; white-space: pre-wrap; word-break: break-all; margin: 6pt 0 4pt; text-align: left; }
+pre.term .p { color: #8fd18f; }
+pre.code { background: #f3f5f8; border: 1px solid #dfe5ec; font-family: Consolas, "Liberation Mono", monospace; font-size: 7.6pt; line-height: 1.4; padding: 6pt 8pt; white-space: pre-wrap; margin: 4pt 0 8pt; }
+.kv2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14pt; }
+.small { font-size: 8pt; }
+.keep { break-inside: avoid; }
+.pb { break-before: page; }
+.refs p { padding-left: 18pt; text-indent: -18pt; font-size: 8.5pt; margin-bottom: 5pt; }

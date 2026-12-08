@@ -1,0 +1,11 @@
+NAME                                   IMAGE                              STATUS
+dev-peer0.org2.example.com-paperseal_1.0 (chaincode image built by peer)    Up 36 minutes
+dev-peer0.org1.example.com-paperseal_1.0 (chaincode image built by peer)    Up 36 minutes
+orderer.example.com                    hyperledger/fabric-orderer:latest  Up 37 minutes
+peer0.org1.example.com                 hyperledger/fabric-peer:latest     Up 37 minutes
+peer0.org2.example.com                 hyperledger/fabric-peer:latest     Up 37 minutes
+ca_org2                                hyperledger/fabric-ca:latest       Up 37 minutes
+ca_org1                                hyperledger/fabric-ca:latest       Up 37 minutes
+ca_orderer                             hyperledger/fabric-ca:latest       Up 37 minutes
+paperseal_minio_1                      bitnamilegacy/minio:2025.7.23      Up About an hour
+paperseal_postgres_1                   postgres:16-alpine                 Up About an hour (healthy)

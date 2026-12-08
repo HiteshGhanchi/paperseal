@@ -5,3 +5,7 @@ scripts/out/
 *.log
 /backend/paperseal
 /bin/
+
+# report build outputs
+report/build.html
+report/assets/shots/*.png
