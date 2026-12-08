@@ -42,7 +42,7 @@ function app() {
     tab: 'overview',
     busy: '',
     toasts: [],
-    form: {},
+    form: { examId: '', title: '', start: '', k: 2, custodians: [], centres: [] },
     paperText: '',
     myShare: null,
     lastResult: null,
@@ -121,8 +121,8 @@ function app() {
     },
 
     logout() {
+      Object.assign(this, { view: 'empty', detail: null, exams: [], selectedId: null, trace: null, paperView: null, lastResult: null, custody: {} });
       this.token = ''; this.me = null; localStorage.removeItem('ps_token');
-      Object.assign(this, { exams: [], detail: null, selectedId: null, view: 'empty', trace: null, paperView: null, lastResult: null });
     },
 
     usersByRole(role) { return this.users.filter(u => u.role === role); },
@@ -264,13 +264,13 @@ function app() {
     // ---------- Custody ----------
     custodyCentres() {
       if (!this.detail) return [];
-      return this.me.role === 'centre' ? [this.me.id] : this.detail.exam.centres;
+      return this.me?.role === 'centre' ? [this.me.id] : this.detail.exam.centres;
     },
 
     handoverTargets(centre) {
       const out = [];
       for (const u of DEMO_USERS) {
-        if (u.id === this.me.id) continue;
+        if (u.id === this.me?.id) continue;
         if (u.role === 'courier' || u.role === 'board') out.push({ id: u.id, label: `${u.name} (${u.id})` });
       }
       out.push({ id: centre, label: `Destination: ${centre}` });

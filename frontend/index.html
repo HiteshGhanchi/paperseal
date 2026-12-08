@@ -27,7 +27,7 @@
       <span class="clock" title="Ledger time">&#128339; <span x-text="fmtTime(ledgerNow)"></span></span>
       <template x-if="me">
         <span class="who">
-          <span class="badge" :class="'r-' + me.role" x-text="me.role"></span>
+          <span class="badge" :class="'r-' + me?.role" x-text="me?.role"></span>
           <span x-text="me.displayName"></span>
           <button class="outline secondary small" @click="logout()">Log out</button>
         </span>
@@ -147,7 +147,7 @@
       </article>
 
       <!-- Exam detail -->
-      <template x-if="view === 'exam' && detail">
+      <template x-if="view === 'exam' && detail && me">
         <div>
           <article class="exam-head">
             <div class="exam-head-row">
@@ -176,7 +176,7 @@
             <!-- Overview -->
             <div role="tabpanel" aria-labelledby="tab-overview" x-show="tab === 'overview'">
               <div class="panel">
-                <template x-if="me.role === 'board' && detail.exam.status === 'CREATED'">
+                <template x-if="me?.role === 'board' && detail.exam.status === 'CREATED'">
                   <article class="callout">
                     <h3>Upload &amp; seal the question paper</h3>
                     <p class="muted">The paper is encrypted with a fresh AES-256 key. The key is split <span x-text="`${detail.exam.k}-of-${detail.exam.n}`"></span> with Shamir secret sharing and each share is sealed to one custodian. A unique variant is generated for every centre, and all commitments go on-chain in one transaction.</p>
@@ -189,7 +189,7 @@
                   </article>
                 </template>
 
-                <template x-if="me.role === 'custodian'">
+                <template x-if="me?.role === 'custodian'">
                   <article class="callout">
                     <h3>Your key share</h3>
                     <template x-if="myShare">
@@ -208,7 +208,7 @@
                   </article>
                 </template>
 
-                <template x-if="me.role === 'centre'">
+                <template x-if="me?.role === 'centre'">
                   <article class="callout">
                     <h3>Your centre's paper</h3>
                     <p class="muted">The paper can be opened only after <span x-text="detail.exam.k"></span> custodians have released their shares. The key is rebuilt and checked against the on-chain commitment, the ciphertext hash is verified, and the access is logged on the ledger.</p>
@@ -280,7 +280,7 @@
                         </li>
                       </template>
                     </ol>
-                    <button class="secondary" @click="downloadJSON(paperView.variant, detail.exam.examId + '-' + me.id + '.json')">Download JSON</button>
+                    <button class="secondary" @click="downloadJSON(paperView.variant, detail.exam.examId + '-' + me?.id + '.json')">Download JSON</button>
                   </article>
                 </template>
                 <p class="muted" x-show="!paperView">Open the paper from the Overview tab.</p>
@@ -314,7 +314,7 @@
                           </template>
                           <li x-show="custody[c].events.length === 0" class="muted">Sealed packet is with <span x-text="custody[c].state.holder"></span>. No handovers yet.</li>
                         </ol>
-                        <template x-if="custody[c].state.holder === me.id && !custody[c].state.delivered">
+                        <template x-if="custody[c].state.holder === me?.id && !custody[c].state.delivered">
                           <form class="handover" @submit.prevent="handover(c)">
                             <div class="grid">
                               <select x-model="hand[c].to" required aria-label="Hand over to">
