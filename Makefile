@@ -25,8 +25,9 @@ dev-reset: ## Stop and DELETE all dev data
 run: ## Run the backend with the dev ledger (http://localhost:8080)
 	cd backend && PS_MODE=dev go run ./cmd/paperseal
 
-run-fabric: ## Run the backend against the Fabric test network
-	cd backend && PS_MODE=fabric go run ./cmd/paperseal
+run-fabric: ## Run the backend against the Fabric test network (creates .env secrets once)
+	@test -f .env || { printf 'PS_JWT_SECRET=%s\nPS_MASTER_KEY=%s\n' "$$(openssl rand -hex 32)" "$$(openssl rand -hex 32)" > .env; chmod 600 .env; echo "created .env with random secrets"; }
+	set -a; . ./.env; set +a; cd backend && PS_MODE=fabric go run ./cmd/paperseal
 
 build: ## Build the backend binary into bin/
 	cd backend && go build -o ../bin/paperseal ./cmd/paperseal
