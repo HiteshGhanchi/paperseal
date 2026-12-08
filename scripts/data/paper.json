@@ -1,0 +1,181 @@
+{
+  "title": "Physics Paper I (Sample)",
+  "questions": [
+    {
+      "id": "Q1",
+      "text": "Which law states that current through a conductor is proportional to the voltage across it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ohm's law"
+        },
+        {
+          "id": "B",
+          "text": "Faraday's law"
+        },
+        {
+          "id": "C",
+          "text": "Lenz's law"
+        },
+        {
+          "id": "D",
+          "text": "Ampere's law"
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "text": "The SI unit of magnetic flux is:",
+      "options": [
+        {
+          "id": "A",
+          "text": "Weber"
+        },
+        {
+          "id": "B",
+          "text": "Tesla"
+        },
+        {
+          "id": "C",
+          "text": "Henry"
+        },
+        {
+          "id": "D",
+          "text": "Gauss"
+        }
+      ]
+    },
+    {
+      "id": "Q3",
+      "text": "Which particle has no electric charge?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Neutron"
+        },
+        {
+          "id": "B",
+          "text": "Proton"
+        },
+        {
+          "id": "C",
+          "text": "Electron"
+        },
+        {
+          "id": "D",
+          "text": "Positron"
+        }
+      ]
+    },
+    {
+      "id": "Q4",
+      "text": "The speed of light in vacuum is approximately:",
+      "options": [
+        {
+          "id": "A",
+          "text": "3 x 10^8 m/s"
+        },
+        {
+          "id": "B",
+          "text": "3 x 10^6 m/s"
+        },
+        {
+          "id": "C",
+          "text": "3 x 10^5 km/s^2"
+        },
+        {
+          "id": "D",
+          "text": "1.5 x 10^8 m/s"
+        }
+      ]
+    },
+    {
+      "id": "Q5",
+      "text": "Which quantity is a vector?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Displacement"
+        },
+        {
+          "id": "B",
+          "text": "Speed"
+        },
+        {
+          "id": "C",
+          "text": "Mass"
+        },
+        {
+          "id": "D",
+          "text": "Temperature"
+        }
+      ]
+    },
+    {
+      "id": "Q6",
+      "text": "The work done in moving a charge around a closed loop in an electrostatic field is:",
+      "options": [
+        {
+          "id": "A",
+          "text": "Zero"
+        },
+        {
+          "id": "B",
+          "text": "Positive"
+        },
+        {
+          "id": "C",
+          "text": "Negative"
+        },
+        {
+          "id": "D",
+          "text": "Infinite"
+        }
+      ]
+    },
+    {
+      "id": "Q7",
+      "text": "Which phenomenon proves the transverse nature of light?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Polarisation"
+        },
+        {
+          "id": "B",
+          "text": "Interference"
+        },
+        {
+          "id": "C",
+          "text": "Diffraction"
+        },
+        {
+          "id": "D",
+          "text": "Reflection"
+        }
+      ]
+    },
+    {
+      "id": "Q8",
+      "text": "The half-life of a radioactive sample depends on:",
+      "options": [
+        {
+          "id": "A",
+          "text": "The nature of the nucleus"
+        },
+        {
+          "id": "B",
+          "text": "Temperature"
+        },
+        {
+          "id": "C",
+          "text": "Pressure"
+        },
+        {
+          "id": "D",
+          "text": "Amount of sample"
+        }
+      ]
+    }
+  ]
+}
