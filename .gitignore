@@ -1,0 +1,7 @@
+chaincode/vendor/
+network/identities/
+scripts/out/
+.env
+*.log
+/backend/paperseal
+/bin/
