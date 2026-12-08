@@ -7,6 +7,8 @@ export CA_VERSION="${CA_VERSION:-1.5.23}"
 export PATH="$FABRIC_SAMPLES/bin:$PATH"
 export FABRIC_CFG_PATH="$FABRIC_SAMPLES/config"
 export GOTOOLCHAIN=local
+# docker-compose 1.x cannot read current Fabric images; use the Compose v2 plugin.
+export CONTAINER_CLI_COMPOSE="${CONTAINER_CLI_COMPOSE:-docker compose}"
 TN="$FABRIC_SAMPLES/test-network"
 CHANNEL="${CHANNEL:-mychannel}"
 CC_NAME="${CC_NAME:-paperseal}"
