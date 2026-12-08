@@ -66,6 +66,7 @@ type Exam struct {
 	K             int      `json:"k"`
 	N             int      `json:"n"`
 	Custodians    []string `json:"custodians"`
+	CustodianMSPs []string `json:"custodianMsps"`
 	Centres       []string `json:"centres"`
 	Status        string   `json:"status"`
 	PaperHash     string   `json:"paperHash"`
@@ -224,9 +225,10 @@ type CreateExamInput struct {
 	ExamID     string   `json:"examId"`
 	Title      string   `json:"title"`
 	StartTime  string   `json:"startTime"`
-	K          int      `json:"k"`
-	Custodians []string `json:"custodians"`
-	Centres    []string `json:"centres"`
+	K             int      `json:"k"`
+	Custodians    []string `json:"custodians"`
+	CustodianMSPs []string `json:"custodianMsps"` // organisation of each custodian, same order
+	Centres       []string `json:"centres"`
 }
 
 // SealExamInput is the argument to SealExam.

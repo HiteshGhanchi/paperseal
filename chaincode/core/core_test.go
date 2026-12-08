@@ -57,7 +57,8 @@ func code(err error) string {
 
 func createInput() core.CreateExamInput {
 	return core.CreateExamInput{ExamID: "EXAM-1", Title: "Physics", StartTime: start.Format(time.RFC3339), K: 2,
-		Custodians: []string{"custodian1", "custodian2", "custodian3"}, Centres: []string{"centre1", "centre2"}}
+		Custodians: []string{"custodian1", "custodian2", "custodian3"}, CustodianMSPs: []string{"Org1MSP", "Org2MSP", "Org2MSP"},
+		Centres: []string{"centre1", "centre2"}}
 }
 
 type shareMat struct{ share, salt string }
@@ -114,6 +115,8 @@ func TestCreateExamValidation(t *testing.T) {
 		{"past start", board, func(i *core.CreateExamInput) { i.StartTime = t0.Add(-time.Hour).Format(time.RFC3339) }, core.CodeInvalid},
 		{"bad id", board, func(i *core.CreateExamInput) { i.ExamID = "a b" }, core.CodeInvalid},
 		{"no centres", board, func(i *core.CreateExamInput) { i.Centres = nil }, core.CodeInvalid},
+		{"msp count mismatch", board, func(i *core.CreateExamInput) { i.CustodianMSPs = i.CustodianMSPs[:2] }, core.CodeInvalid},
+		{"unknown msp", board, func(i *core.CreateExamInput) { i.CustodianMSPs[0] = "Org9MSP" }, core.CodeInvalid},
 		{"not board", cust1, func(*core.CreateExamInput) {}, core.CodeForbidden},
 		{"board wrong msp", core.Identity{MSPID: "Org2MSP", Role: core.RoleBoard, PID: "x"}, func(*core.CreateExamInput) {}, core.CodeForbidden},
 		{"no attrs", core.Identity{MSPID: "Org1MSP"}, func(*core.CreateExamInput) {}, core.CodeForbidden},
@@ -306,16 +309,77 @@ func TestReleaseOpensAtThresholdAndRejectsDuplicate(t *testing.T) {
 	}
 }
 
-func TestReleaseMalformedIsErrorAndNotLogged(t *testing.T) {
+func TestReleaseMalformedShareIsLoggedAsBadShare(t *testing.T) {
 	e := sealedEnv(t)
-	_, _, err := run(e, cust1, start, func(s core.Stub) (*core.ReleaseResult, error) {
+	r, _, err := run(e, cust1, start, func(s core.Stub) (*core.ReleaseResult, error) {
 		return core.ReleaseShare(s, "EXAM-1", "custodian1", "XYZ", "00")
 	})
-	if code(err) != core.CodeInvalid {
-		t.Fatalf("got %v", err)
+	if err != nil || r.Outcome != core.OutcomeBadShare {
+		t.Fatalf("got %+v %v", r, err)
 	}
-	if len(attempts(t, e)) != 0 {
-		t.Fatal("malformed attempt must not be logged")
+	if len(attempts(t, e)) != 1 {
+		t.Fatal("malformed attempt after start must be logged")
+	}
+}
+
+func TestEarlyAttemptNeedsNoShare(t *testing.T) {
+	e := sealedEnv(t)
+	r, tx, err := run(e, cust1, start.Add(-time.Minute), func(s core.Stub) (*core.ReleaseResult, error) {
+		return core.ReleaseShare(s, "EXAM-1", "custodian1", "", "")
+	})
+	if err != nil || r.Outcome != core.OutcomeTimelock {
+		t.Fatalf("got %+v %v", r, err)
+	}
+	if len(tx.Writes()) == 0 {
+		t.Fatal("share-less early attempt was not recorded")
+	}
+}
+
+func TestReleaseNonMemberIsLoggedUnauthorized(t *testing.T) {
+	e := sealedEnv(t)
+	eve := core.Identity{MSPID: "Org1MSP", Role: core.RoleCustodian, PID: "eve01"}
+	r, _, err := run(e, eve, start.Add(time.Minute), func(s core.Stub) (*core.ReleaseResult, error) {
+		return core.ReleaseShare(s, "EXAM-1", "eve01", "", "")
+	})
+	if err != nil || r.Outcome != core.OutcomeUnauthorized || len(attempts(t, e)) != 1 {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
+
+func TestReleaseOtherOrgImpersonationRejected(t *testing.T) {
+	// Org1's CA issues a cert claiming to be custodian2 (an Org2 custodian).
+	e := sealedEnv(t)
+	fake := core.Identity{MSPID: "Org1MSP", Role: core.RoleCustodian, PID: "custodian2"}
+	r, _, err := release(e, fake, "custodian2", start.Add(time.Minute))
+	if err != nil || r.Outcome != core.OutcomeUnauthorized {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
+
+func TestForwardDatedReleaseStillTimelocked(t *testing.T) {
+	// The client claims txTime = start, but the peer clock is 4 minutes earlier
+	// (inside the skew window). The peer clock must also have passed start.
+	e := sealedEnv(t)
+	m := shares["custodian1"]
+	tx := e.st.Begin("fwd", start, start.Add(-4*time.Minute), cust1)
+	r, err := core.ReleaseShare(tx, "EXAM-1", "custodian1", m.share, m.salt)
+	if err != nil || r.Outcome != core.OutcomeTimelock {
+		t.Fatalf("got %+v %v", r, err)
+	}
+}
+
+func TestExamVisibility(t *testing.T) {
+	e := sealedEnv(t)
+	outsider := core.Identity{MSPID: "Org1MSP", Role: core.RoleCentre, PID: "centre9"}
+	if _, _, err := run(e, outsider, t0, func(s core.Stub) (*core.Exam, error) { return core.GetExam(s, "EXAM-1") }); code(err) != core.CodeForbidden {
+		t.Fatalf("outsider read exam: %v", err)
+	}
+	l, _, _ := run(e, outsider, t0, func(s core.Stub) ([]core.Exam, error) { return core.ListExams(s) })
+	if len(l) != 0 {
+		t.Fatal("outsider listed exam")
+	}
+	if _, _, err := run(e, centre1, t0, func(s core.Stub) (*core.Exam, error) { return core.GetExam(s, "EXAM-1") }); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -391,13 +455,12 @@ func TestLeakTrace(t *testing.T) {
 	in.TraceID, in.Method, in.MatchedCentreID, in.ScoreBP = "T-3", core.MethodBestMatch, "centre1", 7500
 	in.FingerprintHash = h("fpcentre1")
 	lt, err = rec(in)
-	if err != nil || !lt.VerifiedOnChain {
-		t.Fatalf("%+v %v", lt, err)
+	if err != nil || lt.VerifiedOnChain {
+		t.Fatalf("best match must never be marked verified: %+v %v", lt, err)
 	}
 	in.TraceID, in.FingerprintHash = "T-4", h("wrong")
-	lt, err = rec(in)
-	if err != nil || lt.VerifiedOnChain {
-		t.Fatalf("unverified best match: %+v %v", lt, err)
+	if _, err = rec(in); code(err) != core.CodeInvalid {
+		t.Fatalf("best match with non-committed fingerprint: %v", err)
 	}
 	in.TraceID = "T-5"
 	if _, _, err := run(e, board, ts, func(s core.Stub) (*core.LeakTrace, error) { return core.RecordLeakTrace(s, in) }); code(err) != core.CodeForbidden {

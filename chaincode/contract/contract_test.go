@@ -99,7 +99,7 @@ func TestContractFlowThroughFabricStub(t *testing.T) {
 	st := &fakeStub{state: map[string][]byte{}, ts: now, txID: "tx1"}
 	c := &PaperSealContract{}
 	in, _ := json.Marshal(core.CreateExamInput{ExamID: "EXAM-1", Title: "T", StartTime: now.Add(-time.Second).Add(time.Hour).Format(time.RFC3339),
-		K: 2, Custodians: []string{"cus1", "cus2"}, Centres: []string{"cen1"}})
+		K: 2, Custodians: []string{"cus1", "cus2"}, CustodianMSPs: []string{"Org1MSP", "Org2MSP"}, Centres: []string{"cen1"}})
 	ex, err := c.CreateExam(ctxFor(st, "Org1MSP", "board", "board1"), string(in))
 	if err != nil || ex.Status != core.StatusCreated || st.event != core.AuditExamCreated {
 		t.Fatalf("%+v %v %s", ex, err, st.event)
@@ -111,12 +111,12 @@ func TestContractFlowThroughFabricStub(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%v %v", list, err)
 	}
-	// ReleaseShare requires transient data.
+	// Transient data is optional: an attempt without it is still evaluated and logged.
 	st.txID = "tx2"
-	if _, err := c.ReleaseShare(ctxFor(st, "Org1MSP", "custodian", "cus1"), "EXAM-1", "cus1"); err == nil ||
-		!strings.Contains(err.Error(), "transient") {
-		t.Fatalf("want transient error, got %v", err)
+	if r, err := c.ReleaseShare(ctxFor(st, "Org1MSP", "custodian", "cus1"), "EXAM-1", "cus1"); err != nil || r.Outcome != core.OutcomeState {
+		t.Fatalf("want STATE outcome without transient, got %+v %v", r, err)
 	}
+	st.txID = "tx3"
 	st.transient = map[string][]byte{"share": []byte("0a0b"), "salt": []byte(strings.Repeat("00", 16))}
 	r, err := c.ReleaseShare(ctxFor(st, "Org1MSP", "custodian", "cus1"), "EXAM-1", "cus1")
 	if err != nil || r.Outcome != core.OutcomeState { // not sealed yet

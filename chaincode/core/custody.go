@@ -144,7 +144,11 @@ func LogPaperAccess(s Stub, examID string) (*AccessRecord, error) {
 	if err := putJSON(s, k, rec); err != nil {
 		return nil, err
 	}
-	if err := appendAudit(s, examID, AuditPaperAccess, id, "centre="+id.PID+" decrypted its variant"); err != nil {
+	detail := "centre=" + id.PID + " decrypted its variant"
+	if _, cs, err := loadCustody(s, examID, id.PID); err == nil && !cs.Delivered {
+		detail += " CUSTODY_NOT_DELIVERED"
+	}
+	if err := appendAudit(s, examID, AuditPaperAccess, id, detail); err != nil {
 		return nil, err
 	}
 	return &rec, nil

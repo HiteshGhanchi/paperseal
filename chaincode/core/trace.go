@@ -40,14 +40,23 @@ func RecordLeakTrace(s Stub, in LeakTraceInput) (*LeakTrace, error) {
 		}
 		in.VerifiedOnChain = true
 	case MethodBestMatch:
+		// A statistical match is never "verified". The backend must submit the
+		// full fingerprint it regenerated for the accused centre, and it must
+		// equal that centre's pre-committed fingerprint: this proves the seed
+		// used for scoring is the one committed before the exam.
+		if err := validHash("fingerprintHash", in.FingerprintHash); err != nil {
+			return nil, err
+		}
 		v, err := loadVariant(s, in.ExamID, in.MatchedCentreID)
 		if err != nil {
 			return nil, err
 		}
-		// Verified only if the regenerated full fingerprint equals the commitment.
-		in.VerifiedOnChain = in.FingerprintHash != "" && in.FingerprintHash == v.FingerprintHash
+		if v.FingerprintHash != in.FingerprintHash {
+			return nil, errf(CodeInvalid, "regenerated fingerprint does not match the commitment for %s", in.MatchedCentreID)
+		}
+		in.VerifiedOnChain = false
 	case MethodInconclusive:
-		in.MatchedCentreID, in.VerifiedOnChain = "", false
+		in.MatchedCentreID, in.FingerprintHash, in.VerifiedOnChain = "", "", false
 	default:
 		return nil, errf(CodeInvalid, "unknown method %q", in.Method)
 	}

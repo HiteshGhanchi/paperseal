@@ -31,18 +31,14 @@ func (c *PaperSealContract) SealExam(ctx contractapi.TransactionContextInterface
 }
 
 // ReleaseShare releases a key share. The share and salt are passed as
-// transient data ("share", "salt") so rejected attempts never put them in a block.
+// optional transient data ("share", "salt") so they never appear in a block;
+// an attempt before the start time can (and should) omit them.
 func (c *PaperSealContract) ReleaseShare(ctx contractapi.TransactionContextInterface, examID, custodianID string) (*core.ReleaseResult, error) {
 	tm, err := ctx.GetStub().GetTransient()
 	if err != nil {
 		return nil, &core.Error{Code: core.CodeInvalid, Msg: "cannot read transient data"}
 	}
-	share, ok1 := tm["share"]
-	salt, ok2 := tm["salt"]
-	if !ok1 || !ok2 {
-		return nil, &core.Error{Code: core.CodeInvalid, Msg: "transient fields share and salt are required"}
-	}
-	return core.ReleaseShare(newStub(ctx), examID, custodianID, string(share), string(salt))
+	return core.ReleaseShare(newStub(ctx), examID, custodianID, string(tm["share"]), string(tm["salt"]))
 }
 
 // Handover transfers custody. inputJSON is core.HandoverInput.

@@ -34,6 +34,9 @@ func normaliseExam(e *Exam) {
 	if e.Custodians == nil {
 		e.Custodians = make([]string, 0)
 	}
+	if e.CustodianMSPs == nil {
+		e.CustodianMSPs = make([]string, 0)
+	}
 	if e.Centres == nil {
 		e.Centres = make([]string, 0)
 	}
@@ -93,6 +96,14 @@ func CreateExam(s Stub, in CreateExamInput) (*Exam, error) {
 	if err := uniqueIDs("centre", in.Centres, 1, maxCentres); err != nil {
 		return nil, err
 	}
+	if len(in.CustodianMSPs) != len(in.Custodians) {
+		return nil, errf(CodeInvalid, "custodianMsps must list one organisation per custodian")
+	}
+	for i, m := range in.CustodianMSPs {
+		if !RoleMSPAllowed(RoleCustodian, m) {
+			return nil, errf(CodeInvalid, "custodian %s: organisation %q may not hold custodians", in.Custodians[i], m)
+		}
+	}
 	n := len(in.Custodians)
 	if in.K < 2 || in.K > n {
 		return nil, errf(CodeInvalid, "threshold k must satisfy 2 <= k <= n (n=%d)", n)
@@ -108,7 +119,8 @@ func CreateExam(s Stub, in CreateExamInput) (*Exam, error) {
 	}
 	e := &Exam{
 		DocType: "exam", ExamID: in.ExamID, Title: in.Title, StartTime: fmtTime(start),
-		K: in.K, N: n, Custodians: append([]string{}, in.Custodians...), Centres: append([]string{}, in.Centres...),
+		K: in.K, N: n, Custodians: append([]string{}, in.Custodians...),
+		CustodianMSPs: append([]string{}, in.CustodianMSPs...), Centres: append([]string{}, in.Centres...),
 		Status: StatusCreated, CreatedBy: id.PID, CreatedByMSP: id.MSPID, CreatedAt: fmtTime(now),
 	}
 	if err := saveExam(s, e); err != nil {
@@ -247,23 +259,36 @@ func SealExam(s Stub, in SealExamInput) (*Exam, error) {
 
 // GetExam returns one exam.
 func GetExam(s Stub, examID string) (*Exam, error) {
-	if _, err := caller(s); err != nil {
-		return nil, err
-	}
-	return loadExam(s, examID)
-}
-
-// ListExams returns all exams sorted by id.
-func ListExams(s Stub) ([]Exam, error) {
-	if _, err := caller(s); err != nil {
-		return nil, err
-	}
-	out, err := listJSON[Exam](s, ObjExam)
+	id, err := caller(s)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		normaliseExam(&out[i])
+	e, err := loadExam(s, examID)
+	if err != nil {
+		return nil, err
+	}
+	if !canView(id, e) {
+		return nil, errf(CodeForbidden, "you are not a participant of exam %s", examID)
+	}
+	return e, nil
+}
+
+// ListExams returns the exams visible to the caller, sorted by id.
+func ListExams(s Stub) ([]Exam, error) {
+	id, err := caller(s)
+	if err != nil {
+		return nil, err
+	}
+	all, err := listJSON[Exam](s, ObjExam)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Exam, 0, len(all))
+	for i := range all {
+		normaliseExam(&all[i])
+		if canView(id, &all[i]) {
+			out = append(out, all[i])
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ExamID < out[j].ExamID })
 	return out, nil
@@ -271,10 +296,7 @@ func ListExams(s Stub) ([]Exam, error) {
 
 // GetShareCommitments returns the share commitments of an exam.
 func GetShareCommitments(s Stub, examID string) ([]ShareCommitment, error) {
-	if _, err := caller(s); err != nil {
-		return nil, err
-	}
-	if _, err := loadExam(s, examID); err != nil {
+	if _, err := GetExam(s, examID); err != nil {
 		return nil, err
 	}
 	return listJSON[ShareCommitment](s, ObjShare, examID)

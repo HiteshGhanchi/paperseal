@@ -57,6 +57,27 @@ func requireRole(s Stub, roles ...string) (Identity, error) {
 	return id, errf(CodeForbidden, "role %s may not perform this action", id.Role)
 }
 
+func indexOf(list []string, v string) int {
+	for i, x := range list {
+		if x == v {
+			return i
+		}
+	}
+	return -1
+}
+
+// canView reports whether an identity may read an exam: board, investigators
+// and couriers see every exam; custodians and centres only their own.
+func canView(id Identity, e *Exam) bool {
+	switch id.Role {
+	case RoleCustodian:
+		return contains(e.Custodians, id.PID)
+	case RoleCentre:
+		return contains(e.Centres, id.PID)
+	}
+	return true
+}
+
 func contains(list []string, v string) bool {
 	for _, x := range list {
 		if x == v {

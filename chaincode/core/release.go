@@ -23,23 +23,15 @@ func ShareCommitmentHash(share, salt []byte) string {
 //
 // Policy rejections do NOT return an error: they are committed as a
 // ReleaseAttempt so that early or unauthorised attempts are permanently on the
-// ledger. The share itself arrives as transient data, so a rejected attempt
-// never puts the share into a block. The time-lock is checked before the
-// commitment so an early attempt reveals nothing about share validity.
+// ledger. The share arrives as transient data (never in a block) and is only
+// looked at once the time-lock has passed, so an early attempt can be made
+// without sending the share to any peer and reveals nothing about validity.
 func ReleaseShare(s Stub, examID, custodianID, shareHex, saltHex string) (*ReleaseResult, error) {
 	e, err := loadExam(s, examID)
 	if err != nil {
 		return nil, err
 	}
-	if !contains(e.Custodians, custodianID) {
-		return nil, errf(CodeInvalid, "%s is not a custodian of exam %s", custodianID, examID)
-	}
-	share, err := validHex("share", shareHex, 2, 512)
-	if err != nil {
-		return nil, err
-	}
-	salt, err := validHex("salt", saltHex, 32, 32)
-	if err != nil {
+	if err := validID("custodianId", custodianID); err != nil {
 		return nil, err
 	}
 	id, err := s.Caller()
@@ -55,24 +47,48 @@ func ReleaseShare(s Stub, examID, custodianID, shareHex, saltHex string) (*Relea
 	if err != nil {
 		return nil, err
 	}
+	idx := indexOf(e.Custodians, custodianID)
+	wantMSP := ""
+	if idx >= 0 && idx < len(e.CustodianMSPs) {
+		wantMSP = e.CustodianMSPs[idx]
+	}
 
+	// Every detail string below depends only on the transaction (never on the
+	// endorsing peer's clock), so all endorsers produce identical write sets.
 	outcome, detail := OutcomeAccepted, ""
 	var sc ShareCommitment
-	skew := s.PeerTime().Sub(txTime)
+	peerNow := s.PeerTime()
+	skew := peerNow.Sub(txTime)
 	switch {
-	case id.Role != RoleCustodian || id.PID != custodianID || !RoleMSPAllowed(id.Role, id.MSPID):
-		outcome, detail = OutcomeUnauthorized, fmt.Sprintf("caller %s (%s) is not custodian %s", id.PID, id.Role, custodianID)
+	case idx < 0:
+		outcome, detail = OutcomeUnauthorized, fmt.Sprintf("%s is not a custodian of this exam", custodianID)
+	case id.Role != RoleCustodian || id.PID != custodianID || id.MSPID != wantMSP || !RoleMSPAllowed(id.Role, id.MSPID):
+		outcome, detail = OutcomeUnauthorized, fmt.Sprintf("caller %s (%s, %s) is not custodian %s (%s)", id.PID, id.Role, id.MSPID, custodianID, wantMSP)
 	case skew > MaxClockSkew || skew < -MaxClockSkew:
-		outcome, detail = OutcomeClockSkew, fmt.Sprintf("tx time differs from peer clock by %s", skew.Round(time.Second))
+		outcome, detail = OutcomeClockSkew, fmt.Sprintf("tx time outside +/-%s of peer clock", MaxClockSkew)
 	case e.Status != StatusSealed && e.Status != StatusOpen:
 		outcome, detail = OutcomeState, "exam is "+e.Status
-	case txTime.Before(start):
-		outcome, detail = OutcomeTimelock, fmt.Sprintf("%s before start time", start.Sub(txTime).Round(time.Second))
+	case txTime.Before(start) || peerNow.Before(start):
+		// Both the client-chosen tx time and the peer clock must have passed
+		// the start time, so forward-dating within the skew window gains nothing.
+		left := start.Sub(txTime)
+		if left < 0 {
+			left = 0
+		}
+		outcome, detail = OutcomeTimelock, fmt.Sprintf("%s before start time", left.Round(time.Second))
 	default:
 		if b, err := s.GetState(relKey); err != nil {
 			return nil, errf(CodeInternal, "get state: %v", err)
 		} else if b != nil {
 			outcome, detail = OutcomeDuplicate, "share already released"
+			break
+		}
+		// The share is only inspected after the time-lock has passed; early
+		// attempts need not (and should not) carry it at all.
+		share, err1 := validHex("share", shareHex, 2, 512)
+		salt, err2 := validHex("salt", saltHex, 32, 32)
+		if err1 != nil || err2 != nil {
+			outcome, detail = OutcomeBadShare, "share/salt missing or malformed"
 			break
 		}
 		sk, err := key(s, ObjShare, examID, custodianID)
